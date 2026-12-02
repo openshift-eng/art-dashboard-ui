@@ -9,12 +9,12 @@
     <div class="failures-sidebar" id="sidebar">
         <div class="sidebar-heading">
             <h3 class="sidebar-title"><a href="/" title="Reset filters">Search filters</a></h3>
-            <p>Find the failures that need attention.</p>
+            <p>Find build failures and canceled pipelines.</p>
         </div>
         <button id="toggleButton" class="toggle-btn" type="button" aria-label="Toggle search filters" aria-expanded="true" aria-controls="failure-filters">❮</button>
 
         <div class="filter-section" id="failure-filters">
-            <h4 class="filter-section-title">Failure criteria</h4>
+            <h4 class="filter-section-title">Build criteria</h4>
             <div class="input-container">
                 <label for="group-filter">Group</label>
                 <div class="autocomplete-container">
@@ -24,7 +24,7 @@
             </div>
 
             <div class="input-container">
-                <label for="type-filter">Failure Type</label>
+                <label for="type-filter">Event Type</label>
                 <select id="type-filter">
                     <option value="">All types</option>
                 </select>
@@ -54,13 +54,17 @@
     <div class="results-container">
         <div class="workspace-heading">
             <div>
-                <div class="eyebrow">Failure explorer</div>
-                <p>Investigate failures, inspect pipelines, and track fixes.</p>
+                <div class="eyebrow">Build health explorer</div>
+                <p>Investigate failures and canceled pipelines.</p>
             </div>
             <div class="stats-section" id="stats" role="status" aria-live="polite">
                 <div class="stat-item">
                     <span class="stat-label">Total failures</span>
                     <span class="stat-value" id="stat-total">-</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">PLR cancellations</span>
+                    <span class="stat-value" id="stat-cancellations">-</span>
                 </div>
                 <div class="stat-item">
                     <span class="stat-label">Components</span>
@@ -79,7 +83,7 @@
 
         <div id="loadingOverlay" role="status" aria-live="polite">
             <span class="loading-spinner" aria-hidden="true"></span>
-            <p>Fetching failure records…</p>
+            <p>Fetching build records…</p>
         </div>
 
         <div id="table-view" class="view-content">
@@ -96,9 +100,9 @@
                     <tr>
                         <th data-sort="name" class="sortable">Name <span class="sort-arrow"></span></th>
                         <th data-sort="group" class="sortable">Group <span class="sort-arrow"></span></th>
-                        <th data-sort="failure_type" class="sortable">Failure Type <span class="sort-arrow"></span></th>
+                        <th data-sort="failure_type" class="sortable">Event Type <span class="sort-arrow"></span></th>
                         <th data-sort="failure_count" class="sortable sort-active sort-desc">
-                            # Failures <span class="sort-arrow">&#9660;</span>
+                            Count <span class="sort-arrow">&#9660;</span>
                         </th>
                         <th>Pipeline URL</th>
                         <th>Jira</th>
@@ -107,7 +111,7 @@
                 <tbody id="failures-tbody">
                 </tbody>
             </table>
-            <p id="no-results" class="no-results-message" style="display: none;" role="status">No failures found. Try adjusting your filters.</p>
+            <p id="no-results" class="no-results-message" style="display: none;" role="status">No records found. Try adjusting your filters.</p>
         </div>
 
         <div id="bubbles-view" class="view-content" style="display: none;">

@@ -51,13 +51,14 @@ COMPONENTS = [
 
 BUILD_VARIANTS = ['ocp', 'okd', 'openshift-logging', 'oadp', 'rhmtc', 'mta']
 
-# Failure types (ec-failure refers to ITS - Image Test Suite failures)
-FAILURE_TYPES = [
+# Counter types (ec-failure refers to ITS - Image Test Suite failures)
+COUNTER_TYPES = [
     'build-failure',
     'post-build-failure',  # Konflux post-build callback failures
     'ec-failure',  # ITS failures
     'release-failure',
     'rebase-failure',
+    'plr-cancellation',
 ]
 
 JENKINS_BASE = 'https://art-jenkins.apps.prod-stable-spoke1-dc-iad2.itup.redhat.com/job/aos-cd-builds'
@@ -69,7 +70,7 @@ def _generate_pipeline_urls(failure_type: str, component: str) -> tuple[str, str
     Generate plausible pipeline URLs for the given failure type.
 
     Arg(s):
-        failure_type (str): One of the FAILURE_TYPES values.
+        failure_type (str): One of the COUNTER_TYPES values.
         component (str): Component name for generating Konflux URL.
     Return Value(s):
         tuple[str, str]: (jenkins_url, pipeline_url) where one may be empty.
@@ -109,7 +110,7 @@ def generate_mock_failures() -> list[dict]:
         selected_components = random.sample(COMPONENTS, min(num_failures, len(COMPONENTS)))
 
         for component in selected_components:
-            failure_type = random.choice(FAILURE_TYPES)
+            failure_type = random.choice(COUNTER_TYPES)
             failure_count = random.choices(
                 range(1, 30),
                 weights=[30 - i for i in range(29)],
@@ -121,7 +122,7 @@ def generate_mock_failures() -> list[dict]:
 
             # 30% chance of having a Jira ticket for failures with count > 3
             jira_ticket = ''
-            if failure_count > 3 and random.random() < 0.3:
+            if failure_type != 'plr-cancellation' and failure_count > 3 and random.random() < 0.3:
                 jira_ticket = f'ART-{random.randint(1000, 9999)}'
 
             failures.append(
@@ -137,6 +138,20 @@ def generate_mock_failures() -> list[dict]:
                 }
             )
 
+    # Keep one cancellation visible in local development regardless of random choices.
+    failures.append(
+        {
+            'name': 'stream-coreos-extensions',
+            'group': 'okd-5.1',
+            'build_variant': 'okd',
+            'failure_type': 'plr-cancellation',
+            'failure_count': 2,
+            'jenkins_url': '',
+            'pipeline_url': f'{KONFLUX_BASE}/stream-coreos-extensions/pipelineruns/stream-coreos-extensions-build-demo',
+            'jira_ticket': '',
+        }
+    )
+
     return failures
 
 
@@ -145,7 +160,7 @@ def get_mock_groups() -> list[str]:
     Return Value(s):
         list[str]: Sorted list of mock group names (newest first).
     """
-    return sorted(GROUPS, reverse=True)
+    return sorted([*GROUPS, 'okd-5.1'], reverse=True)
 
 
 def get_mock_failure_types() -> list[str]:
@@ -153,7 +168,7 @@ def get_mock_failure_types() -> list[str]:
     Return Value(s):
         list[str]: List of failure type identifiers.
     """
-    return list(FAILURE_TYPES)
+    return list(COUNTER_TYPES)
 
 
 def get_mock_build_variants() -> list[str]:

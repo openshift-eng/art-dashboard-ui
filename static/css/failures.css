@@ -221,6 +221,9 @@
 #stat-total {
     color: var(--danger);
 }
+#stat-cancellations {
+    color: #b2bdc8;
+}
 .view-toolbar {
     display: flex;
     align-items: center;
@@ -404,6 +407,11 @@ th.sort-active .sort-arrow {
     color: var(--accent);
     border-color: #3f6582;
 }
+.failure-type-badge.plr-cancellation {
+    background: #303941;
+    color: #c0cad4;
+    border-color: #62717f;
+}
 .pipeline-link {
     display: inline-flex;
     align-items: center;
@@ -475,6 +483,9 @@ th.sort-active .sort-arrow {
 .tooltip-count {
     color: var(--danger);
     font-weight: 600;
+}
+.tooltip-count.cancellation-count {
+    color: #b2bdc8;
 }
 p.no-results-message {
     padding: 64px 24px;
@@ -551,6 +562,7 @@ p.no-results-message {
     }
     .stats-section {
         gap: 20px;
+        flex-wrap: wrap;
     }
     .workspace-heading {
         margin-bottom: 20px;

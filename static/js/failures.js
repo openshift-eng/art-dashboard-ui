@@ -1,12 +1,14 @@
 // ART Build Failures Dashboard
 
-// Failure type colors (ec-failure refers to ITS - Image Test Suite)
+// Event type colors (ec-failure refers to ITS - Image Test Suite)
+const CANCELLATION_TYPE = 'plr-cancellation';
 const FAILURE_TYPE_COLORS = {
     'build-failure': '#f44336',
     'post-build-failure': '#00bcd4',  // Konflux post-build callback failures
     'ec-failure': '#ff9800',  // ITS failures (displayed as "ITS Failure")
     'release-failure': '#9c27b0',
     'rebase-failure': '#2196f3',
+    'plr-cancellation': '#9aa6b2',
 };
 
 let allData = [];
@@ -201,7 +203,7 @@ function switchView(view) {
     });
     document.getElementById('view-hint').textContent = view === 'table'
         ? 'Click a column header with arrows to sort. Click again to reverse the order.'
-        : 'Bubble size represents failure count. Click a bubble to open build history.';
+        : 'Bubble size represents the event count. Click a bubble to open build history.';
     document.getElementById('bubble-tooltip').style.opacity = '0';
     renderCurrentView();
 }
@@ -224,10 +226,16 @@ function renderCurrentView() {
 // --- Stats ---
 
 function updateStats() {
-    const totalFailures = currentData.reduce((sum, f) => sum + f.failure_count, 0);
+    const totalFailures = currentData
+        .filter(f => f.failure_type !== CANCELLATION_TYPE)
+        .reduce((sum, f) => sum + f.failure_count, 0);
+    const totalCancellations = currentData
+        .filter(f => f.failure_type === CANCELLATION_TYPE)
+        .reduce((sum, f) => sum + f.failure_count, 0);
     const uniqueComponents = new Set(currentData.map(f => f.name)).size;
 
     document.getElementById('stat-total').textContent = totalFailures.toLocaleString();
+    document.getElementById('stat-cancellations').textContent = totalCancellations.toLocaleString();
     document.getElementById('stat-components').textContent = uniqueComponents.toLocaleString();
 }
 
@@ -247,11 +255,15 @@ function renderTable() {
 
     noResults.style.display = 'none';
 
-    const maxCount = Math.max(...sorted.map(f => f.failure_count), 1);
+    const maxFailureCount = Math.max(...sorted.filter(f => f.failure_type !== CANCELLATION_TYPE).map(f => f.failure_count), 1);
+    const maxCancellationCount = Math.max(...sorted.filter(f => f.failure_type === CANCELLATION_TYPE).map(f => f.failure_count), 1);
 
     tbody.innerHTML = sorted.map(f => {
-        const intensity = Math.min(f.failure_count / maxCount, 1);
-        const bgColor = `rgba(244, 67, 54, ${0.1 + intensity * 0.4})`;
+        const isCancellation = f.failure_type === CANCELLATION_TYPE;
+        const intensity = Math.min(f.failure_count / (isCancellation ? maxCancellationCount : maxFailureCount), 1);
+        const bgColor = isCancellation
+            ? `rgba(154, 166, 178, ${0.1 + intensity * 0.3})`
+            : `rgba(244, 67, 54, ${0.1 + intensity * 0.4})`;
         const pipelineDisplay = renderPipelineLinks(f.jenkins_url, f.pipeline_url);
         const jiraDisplay = renderJiraLink(f.jira_ticket);
 
@@ -312,7 +324,7 @@ function renderBubbles() {
     const bubbleData = currentData.filter(f => f.failure_count >= 1);
 
     if (bubbleData.length === 0) {
-        container.innerHTML = '<p class="no-results-message">No failures found.</p>';
+        container.innerHTML = '<p class="no-results-message">No records found.</p>';
         return;
     }
 
@@ -367,7 +379,7 @@ function renderBubbles() {
                 <div class="tooltip-detail">Group: ${escapeHtml(d.data.group)}</div>
                 <div class="tooltip-detail">Variant: ${escapeHtml(d.data.build_variant || '')}</div>
                 <div class="tooltip-detail">Type: ${formatFailureType(d.data.failure_type)}</div>
-                <div class="tooltip-detail">Failures: <span class="tooltip-count">${d.data.failure_count}</span></div>
+                <div class="tooltip-detail">${d.data.failure_type === CANCELLATION_TYPE ? 'Cancellations' : 'Failures'}: <span class="tooltip-count ${d.data.failure_type === CANCELLATION_TYPE ? 'cancellation-count' : ''}">${d.data.failure_count}</span></div>
             `;
             tooltip.style.opacity = '1';
         })
@@ -382,7 +394,7 @@ function renderBubbles() {
             tooltip.style.opacity = '0';
         })
         .on('click', (event, d) => {
-            window.open(buildHistoryUrl(d.data.name, d.data.group), '_blank');
+            window.open(buildHistoryUrl(d.data.name, d.data.group, d.data.failure_type), '_blank');
         });
 
     // Labels inside bubbles (only for bubbles large enough)
@@ -530,7 +542,7 @@ function renderJiraLink(jiraTicket) {
     return `<a href="${jiraUrl}" target="_blank" class="jira-link" title="View Jira ticket">${escapeHtml(jiraTicket)}</a>`;
 }
 
-function buildHistoryUrl(name, group) {
+function buildHistoryUrl(name, group, failureType) {
     const today = new Date();
     const weekAgo = new Date(today);
     weekAgo.setDate(today.getDate() - 7);
@@ -541,7 +553,7 @@ function buildHistoryUrl(name, group) {
     params.set('group', group);
     params.set('assembly', 'stream');
     params.set('dateRange', dateRange);
-    params.append('outcome', 'Failure');
+    params.append('outcome', failureType === CANCELLATION_TYPE ? 'Cancelled' : 'Failure');
     return `${BUILD_HISTORY_BASE}/?${params}`;
 }
 
@@ -552,6 +564,9 @@ function formatFailureType(type) {
     }
     if (type === 'post-build-failure') {
         return 'Post-Build Failure';
+    }
+    if (type === CANCELLATION_TYPE) {
+        return 'PLR Cancellation';
     }
     return type.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
 }

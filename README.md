@@ -1,15 +1,15 @@
 # ART Build Failures Dashboard
 
-A web dashboard for visualizing and tracking OpenShift build failures from Redis, with integrated Jira ticket linking.
+A web dashboard for tracking OpenShift build failures and PLR cancellations from Redis, with Jira links for failures.
 
 ## Features
 
 - **Real-time Build Failure Tracking** - Displays failures from Redis across all OCP versions
-- **Multiple Failure Types** - Supports build, EC, release, and rebase failures
+- **Separate PLR Cancellations** - Shows canceled pipelines apart from build, post-build, EC, release, and rebase failures
 - **Jira Integration** - Direct links to Jira tickets for each failure
 - **Pipeline Links** - Quick access to Jenkins and Konflux pipeline runs
 - **Dual Visualization** - Toggle between table and bubble chart views
-- **Advanced Filtering** - Filter by group, failure type, and component name
+- **Advanced Filtering** - Filter by group, event type, and component name
 - **Sortable Columns** - Click headers to sort by any column
 
 ## Quick Start
@@ -196,7 +196,7 @@ make fix   # Auto-fix issues
 
 ### GET /api/failures
 
-Returns all failure records with Jira ticket links.
+Returns failure and PLR cancellation records. Jira links apply to failures only.
 
 **Response:**
 ```json
@@ -220,6 +220,12 @@ Returns list of OCP version groups.
 ### GET /api/failure-types
 
 Returns list of failure type identifiers.
+
+The `plr-cancellation` type reads Redis keys such as
+`count:plr-cancellation:konflux:okd-5.1:stream-coreos-extensions:failure`.
+Its `failure_count` API field contains the cancellation count, displayed separately
+from the dashboard's total failures. The build writer must reset both counters
+after a successful build.
 
 ## Jira Integration
 
