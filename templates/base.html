@@ -14,10 +14,16 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
     {% block head %}{% endblock %}
 </head>
-<body>
-    <div class="main-container">
+<body class="{% block body_class %}{% endblock %}">
+    <header class="app-header">
+        <a class="app-brand" href="/" aria-label="ART Build History home">
+            <span class="brand-mark" aria-hidden="true"><i class="fa-brands fa-redhat"></i></span>
+            <span class="brand-name">ART <span style="font-weight: 400;">/ Build History</span></span>
+        </a>
+    </header>
+    <main class="main-container">
         {% block content %}{% endblock %}
-    </div>
+    </main>
 
     {% block scripts %}{% endblock %}
 </body>
