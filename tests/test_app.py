@@ -90,6 +90,88 @@ def test_static_files(client):
     assert response.status_code == 200
 
 
+@pytest.fixture(params=['KonfluxBuildRecord', 'KonfluxBundleBuildRecord', 'KonfluxFbcBuildRecord'])
+def cancelled_build(request):
+    """
+    Return a canceled record only when the query includes its type and outcome.
+    """
+    from artcommonlib.konflux import konflux_build_record
+
+    record_class = getattr(konflux_build_record, request.param)
+    build = record_class(
+        name='stream-coreos',
+        nvr='stream-coreos-1-1',
+        record_id='canceled-record',
+        group='okd-5.1',
+        assembly='stream',
+        outcome='cancelled',
+        image_pullspec=None,
+        start_time=datetime(2026, 12, 1, 10, tzinfo=timezone.utc),
+        end_time=datetime(2026, 12, 1, 11, tzinfo=timezone.utc),
+        build_pipeline_url='https://konflux.example/pipelineruns/canceled',
+    )
+
+    def database():
+        db = MagicMock()
+
+        async def search(**kwargs):
+            if db.bind.call_args.args[0] is record_class and str(build.outcome) in kwargs['where']['outcome']:
+                yield build
+
+        db.search_builds_by_fields.side_effect = search
+        return db
+
+    with patch('app.KonfluxDb', side_effect=database):
+        yield build
+
+
+@pytest.mark.parametrize('outcome', ['cancelled', 'Cancelled'])
+def test_search_includes_cancelled_builds(client, cancelled_build, outcome):
+    """
+    Fetch canceled records even when the frontend selected another outcome.
+    """
+    cancelled_build.outcome = outcome
+    response = client.get(
+        '/search?dateRange=2026-12-01&outcome=Success',
+        headers={'X-Requested-With': 'XMLHttpRequest'},
+    )
+    assert response.status_code == 200
+    builds = response.get_json()['builds']
+    assert len(builds) == 1
+    assert builds[0]['record_id'] == cancelled_build.record_id
+    assert builds[0]['outcome'] == outcome
+
+
+def test_cancelled_build_details(client, cancelled_build):
+    """
+    Open a canceled build without needing an explicit outcome parameter.
+    """
+    response = client.get(f'/build?nvr={cancelled_build.nvr}&record_id={cancelled_build.record_id}')
+    assert response.status_code == 200
+    assert '🚫</span> Canceled' in response.get_data(as_text=True)
+    assert cancelled_build.build_pipeline_url in response.get_data(as_text=True)
+
+
+def test_cancelled_build_logs(client, cancelled_build):
+    """
+    Keep the canceled build identity and pipeline link on the logs page.
+    """
+    response = client.get(f'/logs?nvr={cancelled_build.nvr}&record_id={cancelled_build.record_id}&format=json')
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data['build_identity']['nvr'] == cancelled_build.nvr
+    assert data['build_pipeline_url'] == cancelled_build.build_pipeline_url
+
+
+def test_cancelled_build_diff_lookup(client, cancelled_build):
+    """
+    Find the canceled build before looking for a successful comparison build.
+    """
+    response = client.get(f'/diff?nvr={cancelled_build.nvr}&record_id={cancelled_build.record_id}&compare=previous')
+    assert response.status_code == 200
+    assert b'Unable to find successful build for comparison NVR: previous' in response.data
+
+
 # Search Logic Tests
 
 

@@ -113,8 +113,10 @@
                     {% if build.outcome %}
                     <div class="info-item">
                         <label>Outcome</label>
-                        {% set outcome_display = build.outcome.replace('_', ' ').title() if '_' in build.outcome else build.outcome %}
-                        <span class="badge badge-{{ build.outcome }}">{{ outcome_display }}</span>
+                        {% set outcome_display = 'Canceled' if build.outcome|lower == 'cancelled' else (build.outcome.replace('_', ' ').title() if '_' in build.outcome else build.outcome) %}
+                        <span class="badge badge-{{ build.outcome }}">
+                            {% if build.outcome|lower == 'cancelled' %}<span class="cancelled-icon" aria-hidden="true">🚫</span> {% endif %}{{ outcome_display }}
+                        </span>
                     </div>
                     {% endif %}
                     {% if build.engine %}

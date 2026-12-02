@@ -313,6 +313,12 @@ input[type="checkbox"] {
 .plr-not-run {
     opacity: 0.3;
 }
+.outcome-cancelled {
+    color: var(--muted);
+}
+.outcome-cancelled:not(.plr-icon) {
+    font-size: 1.2em;
+}
 .plr-no-link {
     cursor: default;
 }
@@ -470,6 +476,10 @@ td[data-column].hidden {
 .multiselect-option:hover,
 .column-visibility-option:hover {
     background: var(--surface-hover);
+}
+.multiselect-select-all {
+    border-bottom: 1px solid var(--border);
+    font-weight: 600;
 }
 
 /* Footer tools and notifications. */

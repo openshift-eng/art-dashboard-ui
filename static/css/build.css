@@ -195,7 +195,9 @@
 }
 
 .badge-Pending,
-.badge-pending {
+.badge-pending,
+.badge-Cancelled,
+.badge-cancelled {
     background: rgba(158, 158, 158, 0.2);
     color: var(--muted);
     border: 1px solid var(--muted);
