@@ -4,6 +4,7 @@ let allBranches = [];
 let allSourceRepos = [];
 let highlightedIndex = -1;
 let lastSearchParamsKey = '';
+let lastFetchedOutcomesKey = null;
 
 // Sorting state
 let currentSortColumn = null;
@@ -24,6 +25,10 @@ function buildParamsKey(params) {
     return entries.map(([key, value]) => `${key}=${value}`).join('&');
 }
 
+function outcomesKey(outcomes) {
+    return [...outcomes].map(outcome => outcome.toLowerCase()).sort().join(',');
+}
+
 function getCurrentSearchParams() {
     const form = document.getElementById("searchForm");
     return new URLSearchParams(new FormData(form));
@@ -32,6 +37,13 @@ function getCurrentSearchParams() {
 function updateFilterButtonVisibility() {
     const filterButton = document.getElementById("filterButton");
     if (!filterButton) return;
+    const needsFetch = lastFetchedOutcomesKey !== outcomesKey(getSelectedOutcomes());
+    filterButton.innerHTML = needsFetch
+        ? '<i class="fas fa-search" aria-hidden="true"></i> Fetch from DB'
+        : '<i class="fas fa-filter" aria-hidden="true"></i> Filter view';
+    filterButton.title = needsFetch
+        ? 'Fetch builds for the selected outcomes from the database'
+        : 'Applies updated search criteria to current results without a new database fetch';
     if (!cachedResults || cachedResults.length === 0) {
         filterButton.style.display = "none";
         return;
@@ -878,6 +890,10 @@ function updateFilterPreview() {
         filterPreview.style.display = "none";
         return;
     }
+    if (lastFetchedOutcomesKey !== outcomesKey(getSelectedOutcomes())) {
+        filterPreview.style.display = "none";
+        return;
+    }
 
     // Calculate how many results would match current filters
     const form = document.getElementById("searchForm");
@@ -994,18 +1010,7 @@ function performSearch(queryParams = null) {
     // Store user's selected outcomes for frontend filtering
     const selectedOutcomes = formData.getAll('outcome');
 
-    // Always fetch all outcomes from backend so that filterDuplicatePending() can properly
-    // detect which pending builds have completed versions. We'll filter by outcome on the frontend.
-    const backendFormData = new FormData();
-    for (const [key, value] of formData.entries()) {
-        if (key === 'outcome') {
-            // Skip outcome filter - we'll apply it on frontend after deduplication
-            continue;
-        }
-        backendFormData.append(key, value);
-    }
-
-    const queryString = new URLSearchParams(backendFormData).toString();
+    const queryString = new URLSearchParams(formData).toString();
     const url = `/search?${queryString}`;
 
     fetch(url, {
@@ -1042,8 +1047,9 @@ function performSearch(queryParams = null) {
         const builds = data.builds || data;  // Support both old and new format
         const warnings = data.warnings || [];
 
-        // Cache the raw results from backend (all outcomes)
+        // Cache the results scoped to the selected outcomes.
         cachedResults = builds;
+        lastFetchedOutcomesKey = outcomesKey(selectedOutcomes);
 
         // Deduplicate and filter for display
         const deduplicated = filterDuplicatePending(builds);
@@ -1096,6 +1102,10 @@ function performSearch(queryParams = null) {
 function filterResults() {
     const form = document.getElementById("searchForm");
     const formData = new FormData(form);
+    if (lastFetchedOutcomesKey !== outcomesKey(formData.getAll('outcome'))) {
+        document.getElementById("searchButton").click();
+        return;
+    }
 
     // Clear lastDisplayedResults so status bar shows counts relative to deduplicated cache
     lastDisplayedResults = [];
@@ -1862,8 +1872,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // If we have initial results from server, cache raw results and deduplicate for display
     if (isSearchPage && window.initialResults) {
-        // Cache raw results from server (all outcomes)
+        // Cache the results scoped to the outcomes in the URL.
         cachedResults = window.initialResults;
+        lastFetchedOutcomesKey = outcomesKey(urlParams.getAll('outcome'));
 
         // Deduplicate for display
         const deduplicated = filterDuplicatePending(window.initialResults);

@@ -100,15 +100,18 @@ describe('Canceled build history', () => {
         expect(document.querySelectorAll('#resultsTable tbody tr')).toHaveLength(1);
         expect(document.querySelector('#resultsTable [aria-label="Canceled"]')).not.toBeNull();
         const search = page.fetch.mock.calls.find(([url]) => url.startsWith('/search'))[0];
-        expect(search).not.toContain('outcome=');
+        expect(new URLSearchParams(search.split('?')[1]).get('outcome')).toBe('Cancelled');
         expect(new URLSearchParams(window.location.search).get('outcome')).toBe(outcome);
 
         const requests = page.fetch.mock.calls.length;
         document.getElementById('outcome-cancelled').checked = false;
         document.getElementById('outcome-pending').checked = true;
         page.filterResults();
+        await new Promise(setImmediate);
         expect(document.querySelectorAll('#resultsTable td[data-column="nvr"]')).toHaveLength(0);
-        expect(page.fetch).toHaveBeenCalledTimes(requests);
+        expect(page.fetch).toHaveBeenCalledTimes(requests + 1);
+        const pendingSearch = page.fetch.mock.calls.at(-1)[0];
+        expect(new URLSearchParams(pendingSearch.split('?')[1]).get('outcome')).toBe('Pending');
     });
 
     test('server-rendered results apply the cancellation filter and reset to default', () => {

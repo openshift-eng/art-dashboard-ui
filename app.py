@@ -42,6 +42,22 @@ BUILD_OUTCOMES = [
     'pending',
     'failure',
 ]
+OUTCOME_FILTERS = {
+    'Success': ['Success', 'success'],
+    'Failure': [
+        'BuildError',
+        'PostBuildError',
+        'ItsError',
+        'ReleaseError',
+        'build_error',
+        'post_build_error',
+        'its_error',
+        'release_error',
+        'failure',
+    ],
+    'Cancelled': ['Cancelled', 'cancelled'],
+    'Pending': ['Pending', 'pending'],
+}
 # Dev mode: bypass Redis if unavailable (set ART_DASH_DEV=1)
 DEV_MODE = os.environ.get('ART_DASH_DEV', '').lower() in ('1', 'true', 'yes')
 
@@ -133,15 +149,25 @@ class KonfluxBuildHistory(Flask):
         @self.route('/search', methods=['GET'])
         async def search():
             query_params = request.args.to_dict()
-            # Handle multi-select outcome values
-            request.args.getlist('outcome')
+            selected_outcomes = request.args.getlist('outcome')
+            if any(outcome.lower() == 'pending' for outcome in selected_outcomes):
+                # Completed records are needed to hide stale Pending records with the same NVR.
+                outcomes = BUILD_OUTCOMES
+            elif selected_outcomes:
+                outcomes = list(
+                    dict.fromkeys(
+                        outcome
+                        for selection in selected_outcomes
+                        for outcome in OUTCOME_FILTERS.get(selection.capitalize(), [])
+                    )
+                )
+            else:
+                outcomes = BUILD_OUTCOMES
 
-            # Always fetch all outcomes (new and legacy values)
-            # Frontend will handle deduplication and outcome filtering
-            search_results = await self.query(
-                query_params,
-                outcomes=BUILD_OUTCOMES,
-            )
+            if not outcomes:
+                search_results = {'builds': [], 'warnings': []}
+            else:
+                search_results = await self.query(query_params, outcomes=outcomes)
 
             # Check if the request is an AJAX request
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
