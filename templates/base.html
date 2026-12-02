@@ -13,9 +13,15 @@
     {% block head %}{% endblock %}
 </head>
 <body>
-    <div class="main-container">
+    <header class="app-header">
+        <a class="app-brand" href="/" aria-label="ART Build Failures home">
+            <span class="brand-mark" aria-hidden="true"><i class="fa-brands fa-redhat"></i></span>
+            <span class="brand-name">ART <span style="font-weight: 400;">/ Build Failures</span></span>
+        </a>
+    </header>
+    <main class="main-container">
         {% block content %}{% endblock %}
-    </div>
+    </main>
 
     {% block scripts %}{% endblock %}
 </body>
