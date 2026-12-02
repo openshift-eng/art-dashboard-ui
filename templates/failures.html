@@ -7,9 +7,14 @@
 
 {% block content %}
     <div class="failures-sidebar" id="sidebar">
-        <h3 class="sidebar-title"><a href="/" title="Reset filters">Build Failures</a></h3>
+        <div class="sidebar-heading">
+            <h3 class="sidebar-title"><a href="/" title="Reset filters">Search filters</a></h3>
+            <p>Find the failures that need attention.</p>
+        </div>
+        <button id="toggleButton" class="toggle-btn" type="button" aria-label="Toggle search filters" aria-expanded="true" aria-controls="failure-filters">❮</button>
 
-        <div class="filter-section">
+        <div class="filter-section" id="failure-filters">
+            <h4 class="filter-section-title">Failure criteria</h4>
             <div class="input-container">
                 <label for="group-filter">Group</label>
                 <div class="autocomplete-container">
@@ -37,34 +42,44 @@
                 <input type="text" id="name-filter" placeholder="Filter by name...">
             </div>
 
-            <button id="apply-filters" type="button">Apply Filters</button>
-            <button id="refresh-data" type="button" class="refresh-btn"><i class="fa-solid fa-arrows-rotate"></i> Refresh</button>
-            <button id="download-json" type="button" class="download-btn"><i class="fa-solid fa-download"></i> Download JSON</button>
+            <p class="filter-hint">Tip: use <code>*</code> to match multiple groups.</p>
         </div>
-
-        <div class="view-toggle">
-            <label>View</label>
-            <div class="toggle-buttons">
-                <button id="view-table" class="view-btn active" type="button">Table</button>
-                <button id="view-bubbles" class="view-btn" type="button">Bubbles</button>
-            </div>
-        </div>
-
-        <div class="stats-section" id="stats">
-            <div class="stat-item">
-                <span class="stat-label">Total failures</span>
-                <span class="stat-value" id="stat-total">-</span>
-            </div>
-            <div class="stat-item">
-                <span class="stat-label">Components</span>
-                <span class="stat-value" id="stat-components">-</span>
-            </div>
+        <div class="form-actions">
+            <button id="apply-filters" type="button"><i class="fas fa-filter" aria-hidden="true"></i> Apply Filters</button>
+            <button id="refresh-data" type="button" class="refresh-btn"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> Refresh</button>
+            <button id="download-json" type="button" class="download-btn"><i class="fa-solid fa-download" aria-hidden="true"></i> Download JSON</button>
         </div>
     </div>
 
     <div class="results-container">
-        <div id="loadingOverlay">
-            <img src="{{ url_for('static', filename='images/loading.gif') }}" alt="Loading...">
+        <div class="workspace-heading">
+            <div>
+                <div class="eyebrow">Failure explorer</div>
+                <p>Investigate failures, inspect pipelines, and track fixes.</p>
+            </div>
+            <div class="stats-section" id="stats" role="status" aria-live="polite">
+                <div class="stat-item">
+                    <span class="stat-label">Total failures</span>
+                    <span class="stat-value" id="stat-total">-</span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Components</span>
+                    <span class="stat-value" id="stat-components">-</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="view-toolbar">
+            <div class="toggle-buttons" role="group" aria-label="Results view">
+                <button id="view-table" class="view-btn active" type="button" aria-pressed="true"><i class="fas fa-table-list" aria-hidden="true"></i> Table</button>
+                <button id="view-bubbles" class="view-btn" type="button" aria-pressed="false"><i class="fas fa-circle-nodes" aria-hidden="true"></i> Bubbles</button>
+            </div>
+            <p class="view-hint" id="view-hint">Click a column header with arrows to sort. Click again to reverse the order.</p>
+        </div>
+
+        <div id="loadingOverlay" role="status" aria-live="polite">
+            <span class="loading-spinner" aria-hidden="true"></span>
+            <p>Fetching failure records…</p>
         </div>
 
         <div id="table-view" class="view-content">
@@ -92,7 +107,7 @@
                 <tbody id="failures-tbody">
                 </tbody>
             </table>
-            <p id="no-results" class="no-results-message" style="display: none;">No failures found.</p>
+            <p id="no-results" class="no-results-message" style="display: none;" role="status">No failures found. Try adjusting your filters.</p>
         </div>
 
         <div id="bubbles-view" class="view-content" style="display: none;">

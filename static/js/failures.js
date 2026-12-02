@@ -20,6 +20,20 @@ let highlightedIndex = -1;
 // --- Initialization ---
 
 document.addEventListener('DOMContentLoaded', async () => {
+    document.getElementById('toggleButton').addEventListener('click', function() {
+        const collapsed = document.getElementById('sidebar').classList.toggle('collapsed');
+        this.textContent = collapsed ? '❯' : '❮';
+        this.setAttribute('aria-expanded', String(!collapsed));
+    });
+
+    // Repack bubbles when the viewport or filter panel changes the available space.
+    const chart = document.getElementById('bubble-chart');
+    new ResizeObserver(() => {
+        if (currentView === 'bubbles' && chart.clientWidth > 0 && chart.clientHeight > 0) {
+            renderBubbles();
+        }
+    }).observe(chart);
+
     await refreshData({ loadFilterOptions: true });
 
     document.getElementById('apply-filters').addEventListener('click', applyFilters);
@@ -180,8 +194,15 @@ function applyFilters() {
 
 function switchView(view) {
     currentView = view;
-    document.querySelectorAll('.view-btn').forEach(btn => btn.classList.remove('active'));
-    document.getElementById(`view-${view}`).classList.add('active');
+    document.querySelectorAll('.view-btn').forEach(btn => {
+        const active = btn.id === `view-${view}`;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', String(active));
+    });
+    document.getElementById('view-hint').textContent = view === 'table'
+        ? 'Click a column header with arrows to sort. Click again to reverse the order.'
+        : 'Bubble size represents failure count. Click a bubble to open build history.';
+    document.getElementById('bubble-tooltip').style.opacity = '0';
     renderCurrentView();
 }
 
@@ -351,8 +372,8 @@ function renderBubbles() {
             tooltip.style.opacity = '1';
         })
         .on('mousemove', (event) => {
-            tooltip.style.left = (event.clientX + 12) + 'px';
-            tooltip.style.top = (event.clientY - 10) + 'px';
+            tooltip.style.left = Math.max(12, Math.min(event.clientX + 12, window.innerWidth - tooltip.offsetWidth - 12)) + 'px';
+            tooltip.style.top = Math.max(12, Math.min(event.clientY - 10, window.innerHeight - tooltip.offsetHeight - 12)) + 'px';
         })
         .on('mouseout', (event) => {
             d3.select(event.target)
