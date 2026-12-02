@@ -5,15 +5,15 @@ div.log-entry p {
 
 /* Collapsible container styles */
 .container-log-item {
-    border: 1px solid #444;
-    border-radius: 6px;
-    background-color: #2b2b2b;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background-color: var(--surface);
     overflow: hidden;
 }
 
 .container-header {
     padding: 12px 15px;
-    background-color: #333;
+    background-color: var(--surface-raised);
     cursor: pointer;
     display: flex;
     justify-content: space-between;
@@ -23,42 +23,53 @@ div.log-entry p {
 }
 
 .container-header:hover {
-    background-color: #3a3a3a;
+    background-color: var(--border);
 }
 
 .container-info {
     flex-grow: 1;
-    color: #f0f0f0;
+    color: var(--text);
 }
 
 .toggle-icon {
-    color: #4caf50;
+    color: var(--accent);
     font-size: 16px;
     font-weight: bold;
 }
 
-.container-header.expanded .toggle-icon {
+.container-header.expanded {
+    border-left: 3px solid var(--accent);
 }
 
 .container-logs {
-    border-top: 1px solid #444;
-    background-color: #1e1e1e;
+    border-top: 1px solid var(--border);
+    background-color: var(--canvas);
 }
 
 .log-content {
     padding: 15px;
     margin: 0;
-    font-family: 'Courier New', 'Monaco', monospace;
+    font-family: var(--mono);
     font-size: 13px;
-    line-height: 1.4;
-    color: #e0e0e0;
+    line-height: 1.7;
+    color: var(--text);
     white-space: pre-wrap;
     word-wrap: break-word;
-    background-color: #1e1e1e;
+    background-color: var(--canvas);
     border: none;
     overflow-x: auto;
 }
 
 .build-page .no-results-message {
     margin: 0 0 10px 0;
+}
+.container-log-item + .container-log-item {
+    margin-top: 12px;
+}
+.container-info {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+.toggle-icon {
+    margin-left: 12px;
 }

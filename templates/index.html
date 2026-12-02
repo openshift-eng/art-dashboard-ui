@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 
+{% block body_class %}dashboard{% endblock %}
+
 {% block head %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/index.css') }}">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/index.css') }}">
     <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
     <script>
         // Pass initial results from server to client
@@ -12,10 +14,14 @@
 
 {% block content %}
     <div class="sidebar" id="sidebar">
-        <h3 class="sidebar-title"><a href="/" title="Reset search form and clear results">ART build history</a></h3>
-        <button id="toggleButton" class="toggle-btn">❮</button>
+        <div class="sidebar-heading">
+            <h3 class="sidebar-title"><a href="/" title="Reset search form and clear results">Search filters</a></h3>
+            <p>Find the builds you need.</p>
+        </div>
+        <button id="toggleButton" class="toggle-btn" type="button" aria-label="Toggle search filters" aria-expanded="true" aria-controls="searchForm">❮</button>
         <div class="form-scroll-container">
             <form id="searchForm" method="GET" action="/search">
+                <h4 class="filter-section-title">Build criteria</h4>
                 <div class="input-container">
                     <label for="name">Name</label>
                     <input type="text" id="name" name="name" placeholder="*">
@@ -105,6 +111,7 @@
                     </div>
                     <input type="text" id="dateRange" name="dateRange" placeholder="YYYY-MM-DD to YYYY-MM-DD">
                 </div>
+                <h4 class="filter-section-title">Build identifiers</h4>
                 <div class="input-container">
                     <label for="nvr">NVR</label>
                     <input type="text" id="nvr" name="nvr" placeholder="*">
@@ -117,6 +124,7 @@
                     <label for="image_sha_tag">Image sha256/tag</label>
                     <input type="text" id="image_sha_tag" name="image_sha_tag" placeholder="*">
                 </div>
+                <h4 class="filter-section-title">Source &amp; provenance</h4>
                 <div class="input-container">
                     <label for="source_repo">Source repository</label>
                     <div class="autocomplete-container">
@@ -135,15 +143,22 @@
             </form>
         </div> <!-- form-scroll-container -->
         <div class="form-actions">
-            <button type="submit" form="searchForm" id="searchButton">Fetch from DB</button>
-            <button type="button" form="filterButton" id="filterButton" title="Applies updated search criteria to current results without a new database fetch" style="display: none;">Filter view</button>
-            <button type="button" form="downloadButton" id="downloadButton">Download</button>
+            <button type="submit" form="searchForm" id="searchButton"><i class="fas fa-search" aria-hidden="true"></i> Fetch from DB</button>
+            <button type="button" form="filterButton" id="filterButton" title="Applies updated search criteria to current results without a new database fetch" style="display: none;"><i class="fas fa-filter" aria-hidden="true"></i> Filter view</button>
+            <button type="button" form="downloadButton" id="downloadButton"><i class="fas fa-download" aria-hidden="true"></i> Download results</button>
         </div>
     </div> <!-- sidebar -->
 
     <div class="results-container">
-        <div id="loadingOverlay">
-            <img src="{{ url_for('static', filename='images/loading.gif') }}" alt="Loading...">
+        <div class="workspace-heading">
+            <div>
+                <div class="eyebrow">Build explorer</div>
+                <p>Search builds, trace sources, and inspect pipeline results.</p>
+            </div>
+        </div>
+        <div id="loadingOverlay" role="status" aria-live="polite">
+            <span class="loading-spinner" aria-hidden="true"></span>
+            <p>Fetching build records…</p>
         </div>
 
         <table id="resultsTable">
@@ -165,8 +180,16 @@
             </tbody>
         </table>
 
-        <p id="noResultsMessage" style="display: none; text-align: center; color: #f0f0f0;">
-            No builds have been found for the given parameters.
+        <div id="welcomeMessage" class="empty-state">
+            <div class="empty-state-icon" aria-hidden="true"><i class="fas fa-magnifying-glass"></i></div>
+            <h2>Explore your build history</h2>
+            <p>Choose your filters, then select <strong>Fetch from DB</strong> to explore build history.</p>
+            <p class="empty-state-hint">Tip: use <code>*</code> to match multiple names or groups.</p>
+            <p class="empty-state-hint">Tip: click a column header with arrows to sort results. Click again to reverse the order.</p>
+        </div>
+
+        <p id="noResultsMessage" style="display: none;" role="status">
+            No matching builds. Try a wider date range or adjust your filters.
         </p>
 
         <div id="instructionsDialog" class="hidden">
@@ -178,6 +201,7 @@
                 <p>2. Hit "Fetch from DB" to query the Konflux DB; results are cached in the browser</p>
                 <p>3. Adjust the filters to limit the results being displayed</p>
                 <p>4. Hit "Filter view" to limit displayed results; cache is preserved</p>
+                <p>Tip: click a column header with arrows to sort results. Click again to reverse the order.</p>
 
                 <h3 style="margin-top: 20px;">Outcome Column Icons</h3>
                 <p style="margin-bottom: 5px;">The Outcome column shows the pipeline stages: Build | Post-Build | ITS | Release
@@ -211,16 +235,16 @@
     </div>
 
     <div id="statusBar" class="status-bar">
-        <span id="statusText">
+        <span id="statusText" role="status" aria-live="polite">
             <span id="statusMessage">No results loaded</span>
             <span id="filterPreview" style="display: none;"></span>
         </span>
-        <span id="warningIndicator" class="warning-indicator" style="display: none;" title="Click to show warnings">⚠️</span>
-        <span id="columnToggleIcon" title="Toggle column visibility">⚙️</span>
+        <button type="button" id="warningIndicator" class="warning-indicator" style="display: none;" title="Click to show warnings" aria-label="Show warnings">⚠️</button>
+        <button type="button" id="columnToggleIcon" title="Toggle column visibility" aria-label="Toggle column visibility"><i class="fas fa-sliders" aria-hidden="true"></i></button>
         <a id="buildFailuresLink" href="https://art-build-failures-art-build-failures.apps.artc2023.pc3z.p1.openshiftapps.com/" target="_blank" title="View ART Build Failures" class="status-bar-icon">
             <i class="fa-solid fa-chart-line"></i>
         </a>
-        <span id="helpIcon" style="cursor: pointer;">?</span>
+        <button type="button" id="helpIcon" title="Search help" aria-label="Search help">?</button>
         <a href="/oauth/sign_in" class="status-bar-icon" title="Sign out" aria-label="Sign out">
             <i class="fas fa-right-from-bracket" aria-hidden="true"></i>
         </a>

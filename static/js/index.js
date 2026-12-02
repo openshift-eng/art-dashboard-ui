@@ -307,6 +307,7 @@ document.getElementById("toggleButton").addEventListener("click", function() {
     const sidebar = document.getElementById("sidebar");
     sidebar.classList.toggle("collapsed");
     this.innerHTML = sidebar.classList.contains("collapsed") ? "❯" : "❮";
+    this.setAttribute("aria-expanded", String(!sidebar.classList.contains("collapsed")));
 });
 
 // Multi-select dropdown functionality

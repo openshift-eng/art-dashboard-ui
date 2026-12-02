@@ -9,6 +9,7 @@
 {% block content %}
     <div class="results-container build-page" {% if build.start_time %}data-start-time="{{ build.start_time }}"{% endif %}>
         <div class="build-content">
+            <a class="breadcrumb" href="/"><i class="fas fa-arrow-left" aria-hidden="true"></i> Build explorer</a>
             <div class="build-header">
                 <h2>Build Details</h2>
                 <div class="header-actions">

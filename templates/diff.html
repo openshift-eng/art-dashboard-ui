@@ -3,12 +3,14 @@
 {% block title %}Package Diff{% endblock %}
 
 {% block head %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/build.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/diff.css') }}">
 {% endblock %}
 
 {% block content %}
     <div class="results-container build-page">
         <div class="build-content">
+            <a class="breadcrumb" href="/"><i class="fas fa-arrow-left" aria-hidden="true"></i> Build explorer</a>
             <div class="build-header">
                 <h2>Package Diff</h2>
                 <div class="header-actions">
