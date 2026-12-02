@@ -3,8 +3,8 @@
 """
 ART Build Failures Dashboard.
 
-A Flask web application that displays Konflux build failure data from Redis.
-Supports filtering by group, failure type, and component name, with both
+A Flask web application that displays Konflux build failures and PLR cancellations from Redis.
+Supports filtering by group, event type, and component name, with both
 tabular and bubble chart visualizations.
 
 Run in dev mode (mock data, no Redis required):
@@ -31,8 +31,18 @@ DEV_MODE = os.environ.get('ART_DASH_DEV', '').lower() in ('1', 'true', 'yes')
 REDIS_AVAILABLE = bool(os.environ.get('REDIS_SERVER_PASSWORD'))
 JIRA_AVAILABLE = bool(os.environ.get('JIRA_TOKEN'))
 
-# Failure types stored in Redis (ec-failure refers to ITS - Image Test Suite)
-FAILURE_TYPES = ['build-failure', 'post-build-failure', 'ec-failure', 'release-failure', 'rebase-failure']
+# Counter types stored in Redis (ec-failure refers to ITS - Image Test Suite).
+# PLR cancellations retain the existing :failure suffix used by counter writers.
+CANCELLATION_TYPE = 'plr-cancellation'
+COUNTER_TYPES = [
+    'build-failure',
+    'post-build-failure',
+    'ec-failure',
+    'release-failure',
+    'rebase-failure',
+    CANCELLATION_TYPE,
+]
+COUNTER_KEY_PATTERN = 'count:*:*:*:*:failure'
 
 logger = logging.getLogger(__name__)
 
@@ -175,7 +185,9 @@ def _add_routes(app: Flask):
             # Add jira_ticket field to each failure
             for failure in failures:
                 key = (failure['name'], failure['group'])
-                failure['jira_ticket'] = jira_tickets.get(key, '')
+                failure['jira_ticket'] = (
+                    '' if failure['failure_type'] == CANCELLATION_TYPE else jira_tickets.get(key, '')
+                )
 
         failures.sort(key=lambda f: f['failure_count'], reverse=True)
         return jsonify(failures)
@@ -192,7 +204,7 @@ def _add_routes(app: Flask):
     async def api_failure_types():
         if not REDIS_AVAILABLE:
             return jsonify(get_mock_failure_types())
-        return jsonify(FAILURE_TYPES)
+        return jsonify(COUNTER_TYPES)
 
     @app.route('/api/build-variants', methods=['GET'])
     async def api_build_variants():
@@ -205,61 +217,40 @@ def _add_routes(app: Flask):
 
 async def _fetch_all_failures() -> list[dict]:
     """
-    Fetch all failure data from Redis across all failure types.
-    Scans all 4 failure types in parallel, uses batched MGET per type.
+    Fetch all failure and cancellation data from Redis.
+    Scans counter keys once, then uses batched MGET for their values and metadata.
 
     Return Value(s):
         list[dict]: Flat list of failure records with keys:
             name, group, failure_type, failure_count, jenkins_url, pipeline_url
     """
-    results = await asyncio.gather(*[_fetch_failures_for_type(ft) for ft in FAILURE_TYPES])
-    all_failures = []
-    for result in results:
-        all_failures.extend(result)
-    return all_failures
-
-
-async def _fetch_failures_for_type(failure_type: str) -> list[dict]:
-    """
-    Fetch failure data from Redis for a single failure type.
-
-    Arg(s):
-        failure_type (str): e.g. 'build-failure', 'ec-failure'
-    Return Value(s):
-        list[dict]: Failure records for this type.
-    """
-    pattern = f'count:{failure_type}:*:*:*:failure'
-
     try:
-        failure_keys = await redis.get_keys(pattern)
+        counter_keys = await _get_counter_keys()
     except Exception as e:
-        logger.warning('Failed to fetch keys for pattern %s: %s', pattern, e)
+        logger.warning('Failed to fetch counter keys: %s', e)
         return []
 
-    if not failure_keys:
+    if not counter_keys:
         return []
 
-    jenkins_url_keys = [k.rsplit(':', 1)[0] + ':jenkins_url' for k in failure_keys]
-    pipeline_url_keys = [k.rsplit(':', 1)[0] + ':pipeline_url' for k in failure_keys]
-    build_variant_keys = [k.rsplit(':', 1)[0] + ':build_variant' for k in failure_keys]
+    jenkins_url_keys = [k.rsplit(':', 1)[0] + ':jenkins_url' for k in counter_keys]
+    pipeline_url_keys = [k.rsplit(':', 1)[0] + ':pipeline_url' for k in counter_keys]
+    build_variant_keys = [k.rsplit(':', 1)[0] + ':build_variant' for k in counter_keys]
 
     try:
         counts, jenkins_urls, pipeline_urls, build_variants = await asyncio.gather(
-            redis.get_multiple_values(failure_keys),
+            redis.get_multiple_values(counter_keys),
             redis.get_multiple_values(jenkins_url_keys),
             redis.get_multiple_values(pipeline_url_keys),
             redis.get_multiple_values(build_variant_keys),
         )
     except Exception as e:
-        logger.warning('Failed to batch fetch for %s: %s', failure_type, e)
+        logger.warning('Failed to batch fetch counter values: %s', e)
         return []
 
     failures = []
-    for i, failure_key in enumerate(failure_keys):
-        parts = failure_key.split(':')
-        if len(parts) < 3:
-            continue
-
+    for i, counter_key in enumerate(counter_keys):
+        parts = counter_key.split(':')
         entity_name = parts[-2]
         group = parts[-3]
         count_val = counts[i] if counts[i] else '0'
@@ -269,7 +260,7 @@ async def _fetch_failures_for_type(failure_type: str) -> list[dict]:
                 'name': entity_name,
                 'group': group,
                 'build_variant': build_variants[i] or '',
-                'failure_type': failure_type,
+                'failure_type': parts[1],
                 'failure_count': int(count_val),
                 'jenkins_url': jenkins_urls[i] or '',
                 'pipeline_url': pipeline_urls[i] or '',
@@ -287,10 +278,8 @@ async def _discover_failure_groups() -> list[str]:
         list[str]: Sorted list of group names (openshift versions descending, then alphabetical).
     """
     groups = set()
-    pattern = 'count:*-failure:*:*:*:failure'
-
     try:
-        keys = await redis.get_keys(pattern)
+        keys = await _get_counter_keys()
         for key in keys:
             parts = key.split(':')
             if len(parts) >= 5:
@@ -316,10 +305,8 @@ async def _discover_build_variants() -> list[str]:
         list[str]: Sorted list of unique build variant values.
     """
     variants = set()
-    pattern = 'count:*-failure:*:*:*:failure'
-
     try:
-        keys = await redis.get_keys(pattern)
+        keys = await _get_counter_keys()
         if keys:
             build_variant_keys = [key.rsplit(':', 1)[0] + ':build_variant' for key in keys]
             build_variant_values = await redis.get_multiple_values(build_variant_keys)
@@ -328,6 +315,14 @@ async def _discover_build_variants() -> list[str]:
         logger.warning('Failed to discover build variants: %s', e)
 
     return sorted(variants)
+
+
+async def _get_counter_keys() -> list[str]:
+    """Find supported failure and PLR cancellation counters in one lookup."""
+    keys = await redis.get_keys(COUNTER_KEY_PATTERN)
+    return [
+        key for key in keys if len(parts := key.split(':')) == 6 and parts[0] == 'count' and parts[1] in COUNTER_TYPES
+    ]
 
 
 app = _create_app()
