@@ -24,6 +24,24 @@ DELTA_SEARCH = timedelta(days=180)
 CACHE_EXPIRY = 60 * 60 * 24 * 7  # 1 week
 # How many build results can we handle?
 MAX_BUILDS = 1000
+# Query all supported outcomes, including historical PascalCase values.
+BUILD_OUTCOMES = [
+    'Success',
+    'BuildError',
+    'PostBuildError',
+    'ItsError',
+    'ReleaseError',
+    'Cancelled',
+    'Pending',
+    'success',
+    'build_error',
+    'post_build_error',
+    'its_error',
+    'release_error',
+    'cancelled',
+    'pending',
+    'failure',
+]
 # Dev mode: bypass Redis if unavailable (set ART_DASH_DEV=1)
 DEV_MODE = os.environ.get('ART_DASH_DEV', '').lower() in ('1', 'true', 'yes')
 
@@ -122,24 +140,7 @@ class KonfluxBuildHistory(Flask):
             # Frontend will handle deduplication and outcome filtering
             search_results = await self.query(
                 query_params,
-                outcomes=[
-                    # PascalCase (old format)
-                    'Success',
-                    'BuildError',
-                    'PostBuildError',
-                    'ItsError',
-                    'ReleaseError',
-                    'Pending',
-                    # snake_case (new art-tools format)
-                    'success',
-                    'build_error',
-                    'post_build_error',
-                    'its_error',
-                    'release_error',
-                    'pending',
-                    # Legacy
-                    'failure',
-                ],
+                outcomes=BUILD_OUTCOMES,
             )
 
             # Check if the request is an AJAX request
@@ -264,26 +265,7 @@ class KonfluxBuildHistory(Flask):
             record_id = request.args.get('record_id')
             group = request.args.get('group')
             redis_key = self.redis_build_record_key(record_id) if record_id else self.redis_build_key(nvr)
-            search_outcomes = (
-                [outcome]
-                if outcome
-                else [
-                    # PascalCase, snake_case, and legacy
-                    'Success',
-                    'BuildError',
-                    'PostBuildError',
-                    'ItsError',
-                    'ReleaseError',
-                    'Pending',
-                    'success',
-                    'build_error',
-                    'post_build_error',
-                    'its_error',
-                    'release_error',
-                    'pending',
-                    'failure',
-                ]
-            )
+            search_outcomes = [outcome] if outcome else BUILD_OUTCOMES
 
             if not nvr or not record_id:
                 error_message = 'Both nvr and record_id are required to view build details.'
@@ -366,7 +348,7 @@ class KonfluxBuildHistory(Flask):
 
             # FBCs are tagged to quay.io/redhat-user-workloads/ocp-art-tenant/art-fbc which is already public,
             # so no need for art-images-share pullspec
-            if result and build_type != 'fbc':
+            if result.get('image_pullspec') and build_type != 'fbc':
                 result['art_images_share_pullspec'] = result['image_pullspec'].replace('art-images', 'art-images-share')
 
             # Support JSON download via Accept header or format query param
@@ -429,23 +411,7 @@ class KonfluxBuildHistory(Flask):
                     try:
                         db = KonfluxDb()
                         db.bind(record_class)
-                        where = {
-                            'outcome': [
-                                'Success',
-                                'BuildError',
-                                'PostBuildError',
-                                'ItsError',
-                                'ReleaseError',
-                                'Pending',
-                                'success',
-                                'build_error',
-                                'post_build_error',
-                                'its_error',
-                                'release_error',
-                                'pending',
-                                'failure',
-                            ]
-                        }
+                        where = {'outcome': BUILD_OUTCOMES}
                         if record_id:
                             where['record_id'] = record_id
                         else:
@@ -566,21 +532,7 @@ class KonfluxBuildHistory(Flask):
                     db.bind(record_class)
                     where = {
                         'record_id': record_id,
-                        'outcome': [
-                            'Success',
-                            'BuildError',
-                            'PostBuildError',
-                            'ItsError',
-                            'ReleaseError',
-                            'Pending',
-                            'success',
-                            'build_error',
-                            'post_build_error',
-                            'its_error',
-                            'release_error',
-                            'pending',
-                            'failure',
-                        ],
+                        'outcome': BUILD_OUTCOMES,
                     }
                     if group:
                         where['group'] = group

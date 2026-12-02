@@ -106,23 +106,27 @@ function sortResults(results, column, direction) {
                 bVal = b.name || '';
                 break;
             case 'outcome':
-                // Sort order: BuildError, PostBuildError, ItsError, ReleaseError, Pending, Success
+                // Sort errors first, then canceled, pending, and successful builds.
                 const outcomeOrder = {
                     'BuildError': 0,
                     'PostBuildError': 1,
                     'ItsError': 2,
                     'ReleaseError': 3,
-                    'Pending': 4,
-                    'Success': 5,
-                    // snake_case equivalent for the new post-build outcome
+                    'Cancelled': 4,
+                    'Pending': 5,
+                    'Success': 6,
+                    // snake_case and legacy values
+                    'build_error': 0,
                     'post_build_error': 1,
-                    // Backward compatibility with old values
+                    'its_error': 2,
+                    'release_error': 3,
+                    'cancelled': 4,
                     'failure': 0,
-                    'pending': 4,
-                    'success': 5
+                    'pending': 5,
+                    'success': 6
                 };
-                aVal = outcomeOrder[a.outcome] ?? 5;
-                bVal = outcomeOrder[b.outcome] ?? 5;
+                aVal = outcomeOrder[a.outcome] ?? 7;
+                bVal = outcomeOrder[b.outcome] ?? 7;
                 break;
             case 'type':
                 // Sort order: image, bundle, fbc
@@ -313,12 +317,6 @@ document.getElementById("toggleButton").addEventListener("click", function() {
 // Multi-select dropdown functionality
 const multiSelectState = {};
 
-const outcomeLabels = {
-    'Success': '🟢 Success',
-    'Failure': '🔴 Failure',
-    'Pending': '⏳ Pending'
-};
-
 function getOutcomeValue(checkbox) {
     return checkbox.dataset.value || checkbox.value;
 }
@@ -328,6 +326,7 @@ function getOutcomeCheckboxes() {
     return [
         document.getElementById('outcome-success'),
         document.getElementById('outcome-failure'),
+        document.getElementById('outcome-cancelled'),
         document.getElementById('outcome-pending')
     ].filter(cb => cb !== null);
 }
@@ -335,10 +334,12 @@ function getOutcomeCheckboxes() {
 function normalizeOutcomeCheckboxValues() {
     const success = document.getElementById('outcome-success');
     const failure = document.getElementById('outcome-failure');
+    const cancelled = document.getElementById('outcome-cancelled');
     const pending = document.getElementById('outcome-pending');
 
     if (success) success.value = success.dataset.value || 'Success';
     if (failure) failure.value = failure.dataset.value || 'Failure';
+    if (cancelled) cancelled.value = cancelled.dataset.value || 'Cancelled';
     if (pending) pending.value = pending.dataset.value || 'Pending';
 }
 
@@ -348,9 +349,12 @@ function updateOutcomeDisplay() {
     if (!display) return;
 
     const checkboxes = getOutcomeCheckboxes();
-    const selected = checkboxes
-        .filter(cb => cb.checked)
-        .map(cb => outcomeLabels[getOutcomeValue(cb)] || getOutcomeValue(cb));
+    const selected = checkboxes.filter(cb => cb.checked);
+    const allOutcomes = document.getElementById('outcome-all');
+    if (allOutcomes) {
+        allOutcomes.checked = selected.length === checkboxes.length;
+        allOutcomes.indeterminate = selected.length > 0 && selected.length < checkboxes.length;
+    }
 
     const textSpan = display.querySelector('.multiselect-text');
     if (selected.length === 0) {
@@ -358,7 +362,13 @@ function updateOutcomeDisplay() {
     } else if (selected.length === checkboxes.length) {
         textSpan.textContent = 'All outcomes';
     } else {
-        textSpan.textContent = selected.join(', ');
+        textSpan.replaceChildren();
+        selected.forEach((checkbox, index) => {
+            if (index > 0) textSpan.append(', ');
+            // Reuse option labels so the selected display preserves icon styling.
+            const label = checkbox.closest('label').querySelector('span');
+            textSpan.append(label.cloneNode(true));
+        });
     }
 }
 
@@ -571,7 +581,7 @@ function createRow(result) {
         return 'just now';
     }
 
-    // Simple outcome display - just success/failure/pending
+    // Distinguish canceled builds from failures and builds still in progress.
     const outcome = result.outcome || "";
     const normalizedOutcome = outcome.toLowerCase().replace(/_/g, '');
 
@@ -580,6 +590,8 @@ function createRow(result) {
         simpleOutcome = "✅";
     } else if (outcome === "Pending" || outcome === "pending") {
         simpleOutcome = "⏳";
+    } else if (normalizedOutcome === "cancelled") {
+        simpleOutcome = '<span class="outcome-cancelled cancelled-icon" role="img" aria-label="Canceled" title="Canceled">🚫</span>';
     } else if (normalizedOutcome === "builderror" || normalizedOutcome === "postbuilderror" ||
                normalizedOutcome === "itserror" ||
                normalizedOutcome === "releaseerror" || outcome === "failure") {
@@ -616,7 +628,13 @@ function createRow(result) {
 
     let buildStatus, postBuildStatus, itsStatus, releaseStatus;
 
-    if (outcome === "BuildError" || normalizedOutcome === "builderror") {
+    if (normalizedOutcome === "cancelled") {
+        // The build PipelineRun was canceled before downstream stages could run.
+        buildStatus = 'cancelled';
+        postBuildStatus = 'not-run';
+        itsStatus = 'not-run';
+        releaseStatus = 'not-run';
+    } else if (outcome === "BuildError" || normalizedOutcome === "builderror") {
         // Build failed, Post-Build/ITS/Release not triggered
         buildStatus = 'failed';
         postBuildStatus = 'not-run';
@@ -699,6 +717,10 @@ function createRow(result) {
         buildIcon = '⏳';
         buildTitle = 'Build pending';
         buildClass = '';
+    } else if (buildStatus === 'cancelled') {
+        buildIcon = '🚫';
+        buildTitle = 'Build canceled';
+        buildClass = 'outcome-cancelled cancelled-icon';
     } else {
         buildIcon = '❓';
         buildTitle = 'Build status unknown';
@@ -945,32 +967,12 @@ function filterDuplicatePending(results) {
             const outcome = r.outcome;
             return outcome === 'Pending' || outcome === 'pending';
         });
-        const hasCompleted = group.some(r => {
-            const outcome = r.outcome;
-            // Completed outcomes: Success, BuildError, PostBuildError, ItsError, ReleaseError (PascalCase and snake_case), or legacy failure
-            return outcome === 'Success' || outcome === 'BuildError' ||
-                   outcome === 'PostBuildError' ||
-                   outcome === 'ItsError' || outcome === 'ReleaseError' ||
-                   outcome === 'success' || outcome === 'build_error' ||
-                   outcome === 'post_build_error' ||
-                   outcome === 'its_error' || outcome === 'release_error' ||
-                   outcome === 'failure';
-        });
+        const isCompleted = result => outcomeMatchesSelection(result.outcome, ['Success', 'Failure', 'Cancelled']);
+        const hasCompleted = group.some(isCompleted);
 
         if (hasPending && hasCompleted) {
-            // Only include the completed builds
-            group.forEach(result => {
-                const outcome = result.outcome;
-                if (outcome === 'Success' || outcome === 'BuildError' ||
-                    outcome === 'PostBuildError' ||
-                    outcome === 'ItsError' || outcome === 'ReleaseError' ||
-                    outcome === 'success' || outcome === 'build_error' ||
-                    outcome === 'post_build_error' ||
-                    outcome === 'its_error' || outcome === 'release_error' ||
-                    outcome === 'failure') {
-                    filteredResults.push(result);
-                }
-            });
+            // Canceled builds are terminal too; hide their earlier pending records.
+            filteredResults.push(...group.filter(isCompleted));
         } else {
             // Include all builds for this NVR
             filteredResults.push(...group);
@@ -1146,7 +1148,7 @@ function downloadResults() {
 
 /**
  * Check if a result's outcome matches any of the selected outcome filters.
- * Handles mapping of UI selections (Success, Failure, Pending) to actual database values.
+ * Handles mapping of UI selections (Success, Failure, Cancelled, Pending) to actual database values.
  */
 function outcomeMatchesSelection(resultOutcome, selectedOutcomes) {
     if (!selectedOutcomes || selectedOutcomes.length === 0) {
@@ -1167,6 +1169,10 @@ function outcomeMatchesSelection(resultOutcome, selectedOutcomes) {
                 resultOutcome === 'post_build_error' ||
                 resultOutcome === 'its_error' || resultOutcome === 'release_error' ||
                 resultOutcome === 'failure') {
+                return true;
+            }
+        } else if (selectedOutcome === 'Cancelled' || selectedOutcome === 'cancelled') {
+            if (resultOutcome === 'Cancelled' || resultOutcome === 'cancelled') {
                 return true;
             }
         } else if (selectedOutcome === 'Pending') {
@@ -1814,12 +1820,32 @@ document.addEventListener("DOMContentLoaded", () => {
     setupMultiSelect('outcome-container', 'outcome-display', 'outcome-dropdown');
     setupMultiSelect('buildtype-container', 'buildtype-display', 'buildtype-dropdown', updateBuildTypeDisplay, getBuildTypeCheckboxes);
 
+    document.getElementById('outcome-container').addEventListener('change', event => {
+        if (event.target.id === 'outcome-all') {
+            getOutcomeCheckboxes().forEach(checkbox => {
+                checkbox.checked = event.target.checked;
+            });
+        }
+        updateOutcomeDisplay();
+
+        // Store individual outcomes so existing search URLs restore the selection.
+        const params = new URLSearchParams(window.location.search);
+        params.delete('outcome');
+        getSelectedOutcomes().forEach(outcome => params.append('outcome', outcome));
+        const query = params.toString();
+        window.history.replaceState(
+            window.history.state, '',
+            `${window.location.pathname}${query ? '?' + query : ''}${window.location.hash}`
+        );
+    });
+
     // Set outcome checkboxes from URL if present
     if (urlParams.has('outcome')) {
         const outcomes = urlParams.getAll('outcome');
         const checkboxes = getOutcomeCheckboxes();
         checkboxes.forEach(cb => {
-            cb.checked = outcomes.includes(getOutcomeValue(cb));
+            const value = getOutcomeValue(cb);
+            cb.checked = outcomes.includes(value) || (value === 'Cancelled' && outcomes.includes('cancelled'));
         });
         updateOutcomeDisplay();
     }

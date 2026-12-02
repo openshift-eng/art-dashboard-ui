@@ -27,6 +27,12 @@
     --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
 
+.cancelled-icon {
+    display: inline-block;
+    /* Tint the color emoji yellow without changing its dimensions. */
+    filter: grayscale(1) sepia(1) saturate(50) brightness(2);
+}
+
 * {
     box-sizing: border-box;
     margin: 0;

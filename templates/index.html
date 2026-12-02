@@ -48,6 +48,10 @@
                             <span class="multiselect-arrow">▼</span>
                         </div>
                         <div class="multiselect-dropdown" id="outcome-dropdown" style="display: none;" autocomplete="off">
+                            <label class="multiselect-option multiselect-select-all">
+                                <input type="checkbox" id="outcome-all" autocomplete="off">
+                                <span>All outcomes</span>
+                            </label>
                             <label class="multiselect-option">
                                 <input type="checkbox" id="outcome-success" name="outcome" value="Success" data-value="Success" checked autocomplete="off">
                                 <span>🟢 Success</span>
@@ -55,6 +59,10 @@
                             <label class="multiselect-option">
                                 <input type="checkbox" id="outcome-failure" name="outcome" value="Failure" data-value="Failure" autocomplete="off">
                                 <span>🔴 Failure</span>
+                            </label>
+                            <label class="multiselect-option">
+                                <input type="checkbox" id="outcome-cancelled" name="outcome" value="Cancelled" data-value="Cancelled" autocomplete="off">
+                                <span><span class="cancelled-icon" aria-hidden="true">🚫</span> Canceled</span>
                             </label>
                             <label class="multiselect-option">
                                 <input type="checkbox" id="outcome-pending" name="outcome" value="Pending" data-value="Pending" autocomplete="off">
@@ -204,11 +212,14 @@
                 <p>Tip: click a column header with arrows to sort results. Click again to reverse the order.</p>
 
                 <h3 style="margin-top: 20px;">Outcome Column Icons</h3>
-                <p style="margin-bottom: 5px;">The Outcome column shows the pipeline stages: Build | Post-Build | ITS | Release
+                <p>The Outcome column shows ✅ Success, ❌ Failure, <span class="cancelled-icon" aria-hidden="true">🚫</span> Canceled, or ⏳ Pending. Select Canceled in the Outcome filter to include canceled builds.</p>
+                <h3 style="margin-top: 20px;">Pipeline Column Icons</h3>
+                <p style="margin-bottom: 5px;">The PLRs column shows the pipeline stages: Build | Post-Build | ITS | Release
                 (the Post-Build icon appears only for images that configured a post-build step)</p>
                 <div style="margin-left: 20px;">
                     <p><span style="font-size: 1.2em;">🟢</span> <strong>Green:</strong> Pipeline stage succeeded</p>
                     <p><span style="font-size: 1.2em;">🔴</span> <strong>Red:</strong> Pipeline stage failed</p>
+                    <p><span class="cancelled-icon" aria-hidden="true">🚫</span> <strong>Canceled:</strong> Build pipeline was canceled</p>
                     <p><span style="font-size: 1.2em; opacity: 0.3;">⚪</span> <strong>Gray:</strong> Pipeline stage not run or no info available</p>
                     <p><span style="font-size: 1.2em;">⏳</span> <strong>Hourglass:</strong> Pipeline stage pending</p>
                 </div>
