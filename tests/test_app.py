@@ -7,7 +7,7 @@ Unit tests for the ART Build History Flask application.
 import os
 import sys
 from datetime import datetime, timezone
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -128,11 +128,11 @@ def cancelled_build(request):
 @pytest.mark.parametrize('outcome', ['cancelled', 'Cancelled'])
 def test_search_includes_cancelled_builds(client, cancelled_build, outcome):
     """
-    Fetch canceled records even when the frontend selected another outcome.
+    Fetch canceled records when the cancellation outcome is selected.
     """
     cancelled_build.outcome = outcome
     response = client.get(
-        '/search?dateRange=2026-12-01&outcome=Success',
+        '/search?dateRange=2026-12-01&outcome=Cancelled',
         headers={'X-Requested-With': 'XMLHttpRequest'},
     )
     assert response.status_code == 200
@@ -140,6 +140,59 @@ def test_search_includes_cancelled_builds(client, cancelled_build, outcome):
     assert len(builds) == 1
     assert builds[0]['record_id'] == cancelled_build.record_id
     assert builds[0]['outcome'] == outcome
+
+
+def test_search_excludes_cancelled_builds_when_success_selected(client, cancelled_build):
+    """Apply the selected outcome before the result limit in the database query."""
+    response = client.get(
+        '/search?dateRange=2026-12-01&outcome=Success',
+        headers={'X-Requested-With': 'XMLHttpRequest'},
+    )
+    assert response.status_code == 200
+    assert response.get_json()['builds'] == []
+
+
+@pytest.mark.parametrize(
+    ('selected', 'expected'),
+    [
+        ('outcome=Cancelled', ['Cancelled', 'cancelled']),
+        ('outcome=cancelled', ['Cancelled', 'cancelled']),
+        ('outcome=Success', ['Success', 'success']),
+        (
+            'outcome=Failure',
+            [
+                'BuildError',
+                'PostBuildError',
+                'ItsError',
+                'ReleaseError',
+                'build_error',
+                'post_build_error',
+                'its_error',
+                'release_error',
+                'failure',
+            ],
+        ),
+        ('outcome=Success&outcome=Cancelled', ['Success', 'success', 'Cancelled', 'cancelled']),
+    ],
+)
+def test_search_queries_only_selected_outcomes(client, selected, expected):
+    """Translate outcome choices to database values before searching."""
+    with patch.object(client.application, 'query', new_callable=AsyncMock) as query:
+        query.return_value = {'builds': [], 'warnings': []}
+        response = client.get(f'/search?dateRange=2026-12-01&{selected}')
+    assert response.status_code == 200
+    assert query.await_args.kwargs['outcomes'] == expected
+
+
+def test_pending_search_includes_terminal_outcomes_for_deduplication(client):
+    """Include completed records so stale Pending rows can be hidden by the UI."""
+    from app import BUILD_OUTCOMES
+
+    with patch.object(client.application, 'query', new_callable=AsyncMock) as query:
+        query.return_value = {'builds': [], 'warnings': []}
+        response = client.get('/search?dateRange=2026-12-01&outcome=Pending')
+    assert response.status_code == 200
+    assert query.await_args.kwargs['outcomes'] == BUILD_OUTCOMES
 
 
 def test_cancelled_build_details(client, cancelled_build):
