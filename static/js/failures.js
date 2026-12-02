@@ -20,11 +20,10 @@ let highlightedIndex = -1;
 // --- Initialization ---
 
 document.addEventListener('DOMContentLoaded', async () => {
-    await loadFilters();
-    await refreshData();
+    await refreshData({ loadFilterOptions: true });
 
     document.getElementById('apply-filters').addEventListener('click', applyFilters);
-    document.getElementById('refresh-data').addEventListener('click', refreshData);
+    document.getElementById('refresh-data').addEventListener('click', () => refreshData());
     document.getElementById('download-json').addEventListener('click', downloadJSON);
     document.getElementById('view-table').addEventListener('click', () => switchView('table'));
     document.getElementById('view-bubbles').addEventListener('click', () => switchView('bubbles'));
@@ -81,21 +80,23 @@ async function loadFilters() {
     }
 }
 
-async function refreshData() {
+async function refreshData({ loadFilterOptions = false } = {}) {
     const loading = document.getElementById('loadingOverlay');
     loading.style.display = 'flex';
 
     try {
-        // Fetch both failures and groups on refresh
-        const [failuresResponse, groupsResponse] = await Promise.all([
-            fetch('/api/failures'),
-            fetch('/api/groups')
+        // Start failures immediately. Initial filter options must be ready before
+        // restoring URL selections, and already include the groups request.
+        const [failures, groups] = await Promise.all([
+            fetch('/api/failures').then(r => r.json()),
+            loadFilterOptions ? loadFilters() : fetch('/api/groups').then(r => r.json())
         ]);
-        allData = await failuresResponse.json();
-        const groups = await groupsResponse.json();
+        allData = failures;
 
-        // Store groups for autocomplete
-        allGroups = groups;
+        // Initial groups are populated by loadFilters; refresh them on later loads.
+        if (!loadFilterOptions) {
+            allGroups = groups;
+        }
 
         // Get current values before updating
         const groupInput = document.getElementById('group-filter');
