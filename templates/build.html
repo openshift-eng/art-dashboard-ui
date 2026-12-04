@@ -228,12 +228,14 @@
                     {% if build.art_job_url %}
                     <div class="info-item">
                         <label>ART Job</label>
+                        {% set is_openshift_job = build.art_job_url.lower().startswith(('https://console-openshift-console.', 'http://console-openshift-console.')) %}
+                        {% set art_job_icon = 'openshift-icon.svg' if is_openshift_job else 'jenkins-icon.png' %}
                         {% set art_job_display = build.art_job_url.split('://')[-1] %}
                         {% if '/' in art_job_display %}
                             {% set art_job_display = art_job_display.split('/', 1)[1] %}
                         {% endif %}
                         <a href="{{ build.art_job_url }}" target="_blank" rel="noopener">
-                            <img src="{{ url_for('static', filename='images/jenkins-icon.png') }}" alt="Jenkins" style="width: 20px; height: 20px; vertical-align: middle; margin-right: 4px;"> {{ art_job_display }}
+                            <img src="{{ url_for('static', filename='images/' + art_job_icon) }}" alt="{{ 'OpenShift' if is_openshift_job else 'Jenkins' }}" style="width: 20px; height: 20px; vertical-align: middle; margin-right: 4px;"> {{ art_job_display }}
                         </a>
                     </div>
                     {% endif %}

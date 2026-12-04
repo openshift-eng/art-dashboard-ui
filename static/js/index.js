@@ -843,6 +843,9 @@ function createRow(result) {
     const outcomeParam = result.outcome ? `&outcome=${encodeURIComponent(result.outcome)}` : '';
     const typeParam = result.type ? `&type=${encodeURIComponent(result.type)}` : '';
     const buildType = result.type ? result.type.charAt(0).toUpperCase() + result.type.slice(1) : '';
+    const isOpenShiftJob = /^https?:\/\/console-openshift-console\./i.test(result["art-job-url"] || "");
+    const artJobIcon = isOpenShiftJob ? 'openshift-icon.svg' : 'jenkins-icon.png';
+    const artJobPlatform = isOpenShiftJob ? 'OpenShift' : 'Jenkins';
     row.innerHTML = `
         <td data-column="name">${result["name"]}</td>
         <td data-column="outcome">${simpleOutcome}</td>
@@ -855,7 +858,7 @@ function createRow(result) {
         <td data-column="plrs">${plrsContent}</td>
         <td data-column="links">
             <a href="/logs?nvr=${result.nvr}&record_id=${result.record_id}${groupParam}" target="_blank" title="Build logs">📜️</a>
-            <a href="${result["art-job-url"]}" target="_blank" title="ART job URL"><img src="/static/images/jenkins-icon.png" alt="Jenkins" style="width: 20px; height: 20px; vertical-align: middle;"></a>
+            <a href="${result["art-job-url"]}" target="_blank" title="ART job URL"><img src="/static/images/${artJobIcon}" alt="${artJobPlatform}" style="width: 20px; height: 20px; vertical-align: middle;"></a>
         </td>
     `;
 
