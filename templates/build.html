@@ -241,7 +241,7 @@
             </section>
 
             <!-- Image Section -->
-            {% if build.image_pullspec or build.art_images_share_pullspec or build.released_pullspec or build.image_tag %}
+            {% if build.image_pullspec or build.released_pullspec or build.image_tag %}
             <section class="build-section">
                 <h3>Image Information</h3>
                 <div class="info-grid">
@@ -251,15 +251,6 @@
                         <div class="field-with-copy">
                             <span class="field-value monospace">{{ build.image_pullspec }}</span>
                             <button class="copy-button" onclick="copyToClipboard('{{ build.image_pullspec|e }}', this)" title="Copy">📋</button>
-                        </div>
-                    </div>
-                    {% endif %}
-                    {% if build.art_images_share_pullspec %}
-                    <div class="info-item full-width">
-                        <label>Shareable Pullspec</label>
-                        <div class="field-with-copy">
-                            <span class="field-value monospace">{{ build.art_images_share_pullspec }}</span>
-                            <button class="copy-button" onclick="copyToClipboard('{{ build.art_images_share_pullspec|e }}', this)" title="Copy">📋</button>
                         </div>
                     </div>
                     {% endif %}
@@ -468,7 +459,7 @@
             <!-- Additional Information Section -->
             {% set displayed_keys = ['nvr', 'name', 'component', 'version', 'release', 'el_target', 'group', 'assembly',
                                       'outcome', 'engine', 'arches', 'start_time', 'end_time',
-                                      'image_pullspec', 'art_images_share_pullspec', 'released_pullspec', 'image_tag',
+                                      'image_pullspec', 'released_pullspec', 'image_tag',
                                       'source_repo', 'commitish', 'rebase_repo_url', 'rebase_commitish', 'dg_commitish',
                                       'build_pipeline_url', 'post_build_pipeline', 'ec_pipeline_url', 'release_pipeline_url', 'release_pipeline', 'art_job_url',
                                       'parent_images', 'installed_packages', 'installed_rpms', 'embargoed', 'ec_status', 'hermetic'] %}
