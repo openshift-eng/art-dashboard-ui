@@ -372,11 +372,6 @@ class KonfluxBuildHistory(Flask):
                     self._logger.error('Failed fetching information for build %s with state %s: %s', nvr, outcome, e)
                     result = default_result
 
-            # FBCs are tagged to quay.io/redhat-user-workloads/ocp-art-tenant/art-fbc which is already public,
-            # so no need for art-images-share pullspec
-            if result.get('image_pullspec') and build_type != 'fbc':
-                result['art_images_share_pullspec'] = result['image_pullspec'].replace('art-images', 'art-images-share')
-
             # Support JSON download via Accept header or format query param
             if request.args.get('format') == 'json' or request.accept_mimetypes.best == 'application/json':
                 return jsonify(result)
