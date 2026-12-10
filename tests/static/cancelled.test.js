@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '../..');
 const script = fs.readFileSync(path.join(root, 'static/js/index.js'), 'utf8');
 const template = fs.readFileSync(path.join(root, 'templates/index.html'), 'utf8');
 
-describe('Canceled build history', () => {
+describe('Build history outcomes', () => {
     let page;
     let initialize;
 
@@ -50,6 +50,75 @@ describe('Canceled build history', () => {
 
     afterEach(() => {
         jest.restoreAllMocks();
+    });
+
+    test.each(['AJAX', 'server-rendered'])('%s results can narrow and restore fetched outcomes without fetching again', async mode => {
+        const builds = ['success', 'build_error', 'pending'].map((outcome, index) => ({
+            ...canceled, outcome, nvr: `component-${index}-1`, record_id: `record-${index}`
+        }));
+        const query = 'outcome=Success&outcome=Failure&outcome=Pending';
+        window.history.replaceState({}, '', `/?${query}`);
+        if (mode === 'server-rendered') {
+            document.body.dataset.isSearchPage = 'true';
+            window.initialResults = builds;
+        } else {
+            page.fetch.mockImplementation(async url => ({
+                ok: true,
+                json: async () => url.startsWith('/search') ? { builds, warnings: [] } : []
+            }));
+        }
+        initialize();
+        await new Promise(setImmediate);
+        expect(document.querySelectorAll('#resultsTable td[data-column="nvr"]')).toHaveLength(3);
+        const requests = page.fetch.mock.calls.length;
+        const filter = document.getElementById('filterButton');
+
+        document.getElementById('outcome-success').click();
+        document.getElementById('outcome-pending').click();
+        page.updateFilterPreview();
+        expect(filter.style.display).toBe('inline-block');
+        expect(filter.textContent.trim()).toBe('Filter view');
+        const preview = document.getElementById('filterPreview');
+        expect(preview.style.display).toBe('inline');
+        expect(preview.textContent).toContain('1 results');
+
+        filter.click();
+        await new Promise(setImmediate);
+        expect(document.querySelectorAll('#resultsTable td[data-column="nvr"]')).toHaveLength(1);
+        expect(document.querySelector('#resultsTable td[data-column="nvr"]').textContent).toBe('component-1-1');
+        expect(page.fetch).toHaveBeenCalledTimes(requests);
+
+        document.getElementById('outcome-success').click();
+        document.getElementById('outcome-pending').click();
+        expect(filter.textContent.trim()).toBe('Filter view');
+        filter.click();
+        await new Promise(setImmediate);
+        expect(document.querySelectorAll('#resultsTable td[data-column="nvr"]')).toHaveLength(3);
+        expect(page.fetch).toHaveBeenCalledTimes(requests);
+
+        // With no outcomes selected, filtering matches all outcomes, including unfetched ones.
+        page.getOutcomeCheckboxes().forEach(checkbox => { checkbox.checked = false; });
+        page.updateFilterButtonVisibility();
+        page.updateFilterPreview();
+        expect(filter.textContent.trim()).toBe('Fetch from DB');
+        expect(preview.style.display).toBe('none');
+    });
+
+    test.each(['', 'outcome=Success&outcome=Failure&outcome=Cancelled&outcome=Pending'])('all-outcome cache (%s) covers any selection', query => {
+        window.history.replaceState({}, '', `/search?${query}`);
+        document.body.dataset.isSearchPage = 'true';
+        window.initialResults = [canceled];
+        initialize();
+
+        for (const selection of [[], ['Failure'], ['Cancelled', 'Pending']]) {
+            page.getOutcomeCheckboxes().forEach(checkbox => {
+                checkbox.checked = selection.includes(checkbox.value);
+            });
+            page.updateFilterButtonVisibility();
+            expect(document.getElementById('filterButton').textContent.trim()).toBe('Filter view');
+            document.getElementById('filterButton').click();
+        }
+        expect(page.fetch.mock.calls.some(([url]) => url.startsWith('/search'))).toBe(false);
     });
 
     test.each(['cancelled', 'Cancelled'])('%s has its own outcome filter and icon', outcome => {

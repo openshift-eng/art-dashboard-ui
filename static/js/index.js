@@ -29,6 +29,19 @@ function outcomesKey(outcomes) {
     return [...outcomes].map(outcome => outcome.toLowerCase()).sort().join(',');
 }
 
+function outcomesNeedFetch(selectedOutcomes = getSelectedOutcomes()) {
+    if (lastFetchedOutcomesKey === null) return true;
+    // An unrestricted query already includes every outcome.
+    if (lastFetchedOutcomesKey === '') return false;
+
+    const fetchedOutcomes = new Set(lastFetchedOutcomesKey.split(','));
+    // No selection means all outcomes, just as it does in matchesFilters().
+    const requestedOutcomes = selectedOutcomes.length > 0
+        ? selectedOutcomes
+        : getOutcomeCheckboxes().map(getOutcomeValue);
+    return requestedOutcomes.some(outcome => !fetchedOutcomes.has(outcome.toLowerCase()));
+}
+
 function getCurrentSearchParams() {
     const form = document.getElementById("searchForm");
     return new URLSearchParams(new FormData(form));
@@ -37,7 +50,7 @@ function getCurrentSearchParams() {
 function updateFilterButtonVisibility() {
     const filterButton = document.getElementById("filterButton");
     if (!filterButton) return;
-    const needsFetch = lastFetchedOutcomesKey !== outcomesKey(getSelectedOutcomes());
+    const needsFetch = outcomesNeedFetch();
     filterButton.innerHTML = needsFetch
         ? '<i class="fas fa-search" aria-hidden="true"></i> Fetch from DB'
         : '<i class="fas fa-filter" aria-hidden="true"></i> Filter view';
@@ -893,7 +906,7 @@ function updateFilterPreview() {
         filterPreview.style.display = "none";
         return;
     }
-    if (lastFetchedOutcomesKey !== outcomesKey(getSelectedOutcomes())) {
+    if (outcomesNeedFetch()) {
         filterPreview.style.display = "none";
         return;
     }
@@ -1105,7 +1118,7 @@ function performSearch(queryParams = null) {
 function filterResults() {
     const form = document.getElementById("searchForm");
     const formData = new FormData(form);
-    if (lastFetchedOutcomesKey !== outcomesKey(formData.getAll('outcome'))) {
+    if (outcomesNeedFetch(formData.getAll('outcome'))) {
         document.getElementById("searchButton").click();
         return;
     }
