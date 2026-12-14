@@ -12,6 +12,7 @@ reviewers:
 - MartinPl0
 - adobes1
 - lgarciaaco
+- shruti-rh
 approvers:
 - sosiouxme
 - jupierce
@@ -26,5 +27,6 @@ approvers:
 - MartinPl0
 - adobes1
 - lgarciaaco
+- shruti-rh
 # this is to keep automation from complaining about ownership of base image builds
 component: Release
