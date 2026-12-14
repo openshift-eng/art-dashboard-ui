@@ -22,6 +22,8 @@ from sqlalchemy import Column, DateTime, String
 DELTA_SEARCH = timedelta(days=180)
 # How long before cached Redis keys are cleared
 CACHE_EXPIRY = 60 * 60 * 24 * 7  # 1 week
+# Older cached records were serialized without post_build_pipeline.
+BUILD_RECORD_CACHE_VERSION = 2
 # How many build results can we handle?
 MAX_BUILDS = 1000
 # Query all supported outcomes, including historical PascalCase values.
@@ -985,11 +987,11 @@ class KonfluxBuildHistory(Flask):
 
     @staticmethod
     def redis_build_key(nvr: str):
-        return f'appdata:art-build-history:build:{nvr}'
+        return f'appdata:art-build-history:v{BUILD_RECORD_CACHE_VERSION}:build:{nvr}'
 
     @staticmethod
     def redis_build_record_key(record_id: str):
-        return f'appdata:art-build-history:build-record:{record_id}'
+        return f'appdata:art-build-history:v{BUILD_RECORD_CACHE_VERSION}:build-record:{record_id}'
 
     @staticmethod
     def redis_groups_key():

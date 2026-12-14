@@ -172,18 +172,6 @@
                         <span>N/A</span>
                     </div>
                     {% endif %}
-                    {% if build.post_build_pipeline %}
-                    <div class="info-item">
-                        <label>Post-Build Pipeline</label>
-                        {% set post_build_pipeline_display = build.post_build_pipeline.split('://')[-1] %}
-                        {% if '/' in post_build_pipeline_display %}
-                            {% set post_build_pipeline_display = post_build_pipeline_display.split('/', 1)[1] %}
-                        {% endif %}
-                        <a href="{{ build.post_build_pipeline }}" target="_blank" rel="noopener">
-                            <i class="fas fa-external-link-alt"></i> {{ post_build_pipeline_display }}
-                        </a>
-                    </div>
-                    {% endif %}
                     {% if build.ec_pipeline_url %}
                     <div class="info-item">
                         <label>ITS Pipeline</label>
@@ -210,6 +198,20 @@
                         {% endif %}
                         <a href="{{ build.release_pipeline }}" target="_blank" rel="noopener">
                             <i class="fas fa-external-link-alt"></i> {{ release_pipeline_display }}
+                        </a>
+                        {% else %}
+                        <span>N/A</span>
+                        {% endif %}
+                    </div>
+                    <div class="info-item">
+                        <label>Post-Build Pipeline</label>
+                        {% if build.post_build_pipeline %}
+                        {% set post_build_pipeline_display = build.post_build_pipeline.split('://')[-1] %}
+                        {% if '/' in post_build_pipeline_display %}
+                            {% set post_build_pipeline_display = post_build_pipeline_display.split('/', 1)[1] %}
+                        {% endif %}
+                        <a href="{{ build.post_build_pipeline }}" target="_blank" rel="noopener">
+                            <i class="fas fa-external-link-alt"></i> {{ post_build_pipeline_display }}
                         </a>
                         {% else %}
                         <span>N/A</span>

@@ -215,6 +215,12 @@ oc start-build art-build-history-base
 
 The base build will automatically trigger the app build via ImageChange trigger.
 
+The post-build pipeline fix requires a base image rebuild: the previous locked
+`rh-art-tools` revision (`08544ec15`) discarded `post_build_pipeline` when reading
+BigQuery rows. Rebuilding only the app image keeps that older model. The updated
+app uses versioned build-detail cache keys so records cached without this field
+are fetched again; existing cache entries expire normally.
+
 ## Local Development with Docker
 
 ### Build Images Locally
