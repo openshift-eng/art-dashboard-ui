@@ -189,7 +189,7 @@ function sortResults(results, column, direction) {
                 const countPipelines = (r) => {
                     let count = 0;
                     if (r['pipeline URL']) count++;
-                    if (r['post_build_pipeline_url']) count++;
+                    if (r['post_build_pipeline_url'] || r['post_build_pipeline']) count++;
                     if (r['ec_pipeline_url']) count++;
                     if (r['release_pipeline_url']) count++;
                     return count;
@@ -635,20 +635,20 @@ function createRow(result) {
     const shortCommit = result.commitish ? result.commitish.substring(0, 7) : '';
     const sourceLink = result.source && shortCommit ? `<a href="${result.source}/tree/${result.commitish}" target="_blank" title="View source tree">${shortCommit}</a>` : '';
 
-    // PLRs column: Build, Post-Build, ITS, and Release pipeline icons with status colors
+    // PLRs column: Build, ITS, Release, and Post-Build pipeline icons with status colors
     const buildPipelineUrl = result["pipeline URL"] || "";
-    const postBuildPipelineUrl = result["post_build_pipeline_url"] || "";
+    const postBuildPipelineUrl = result["post_build_pipeline_url"] || result["post_build_pipeline"] || "";
     const ecPipelineUrl = result["ec_pipeline_url"] || "";
     const releasePipelineUrl = result["release_pipeline_url"] || result["release_pipeline"] || "";
 
-    // Post-build only applies when the image configured a post-build step, i.e. there is a
-    // post_build_pipeline on the record (or the build failed specifically at post-build).
+    // Show post-build when its pipeline was recorded or its failure is known.
+    // An empty URL can also mean the callback was skipped or deferred to another image.
     const postBuildConfigured = !!postBuildPipelineUrl || normalizedOutcome === "postbuilderror";
 
     let plrsContent = '';
 
     // Determine pipeline statuses based on outcome and pipeline URL presence
-    // Sequence is always: Build -> Post-Build -> ITS -> Release
+    // Sequence is: Build -> ITS -> Release (when enabled) -> Post-Build
     // If a stage fails, subsequent stages are not triggered (no URL)
 
     let buildStatus, postBuildStatus, itsStatus, releaseStatus;
@@ -666,21 +666,21 @@ function createRow(result) {
         itsStatus = 'not-run';
         releaseStatus = 'not-run';
     } else if (outcome === "PostBuildError" || normalizedOutcome === "postbuilderror") {
-        // Build succeeded, Post-Build failed, ITS and Release not triggered
+        // Post-build runs after successful ITS and any required release.
         buildStatus = 'success';
         postBuildStatus = 'failed';
-        itsStatus = 'not-run';
-        releaseStatus = 'not-run';
+        itsStatus = ecPipelineUrl ? 'success' : 'not-run';
+        releaseStatus = releasePipelineUrl ? 'success' : 'not-run';
     } else if (outcome === "ItsError" || normalizedOutcome === "itserror") {
-        // Build succeeded, Post-Build (if configured) succeeded, ITS failed, Release not triggered
+        // ITS failed before release and post-build could run
         buildStatus = 'success';
-        postBuildStatus = 'success';
+        postBuildStatus = 'not-run';
         itsStatus = 'failed';
         releaseStatus = 'not-run';
     } else if (outcome === "ReleaseError" || normalizedOutcome === "releaseerror") {
-        // Release failed - build succeeded, Post-Build (if configured) succeeded, ITS may or may not have run
+        // Release failed before post-build could run; ITS may be disabled
         buildStatus = 'success';
-        postBuildStatus = 'success';
+        postBuildStatus = 'not-run';
         // ITS status depends on whether we have URL info
         itsStatus = ecPipelineUrl ? 'success' : 'not-run';
         // Release failed (outcome tells us this)
@@ -758,39 +758,6 @@ function createRow(result) {
         plrsContent += `<span class="plr-icon plr-no-link ${buildClass}" title="${buildTitle}">${buildIcon}</span> `;
     }
 
-    // Post-Build pipeline icon - only shown when the image configured a post-build step
-    // (no post_build_pipeline on the record means post-build was not configured, so omit it)
-    if (postBuildConfigured) {
-        let postBuildIcon, postBuildTitle, postBuildClass;
-        if (postBuildStatus === 'not-run') {
-            postBuildIcon = '⚪';
-            postBuildTitle = 'Post-Build did not run (earlier stage failed)';
-            postBuildClass = 'plr-not-run';
-        } else if (postBuildStatus === 'failed') {
-            postBuildIcon = '🔴';
-            postBuildTitle = 'Post-Build failed';
-            postBuildClass = '';
-        } else if (postBuildStatus === 'success') {
-            postBuildIcon = '🟢';
-            postBuildTitle = 'Post-Build succeeded';
-            postBuildClass = '';
-        } else if (postBuildStatus === 'pending') {
-            postBuildIcon = '⏳';
-            postBuildTitle = 'Post-Build pending';
-            postBuildClass = '';
-        } else {
-            postBuildIcon = '❓';
-            postBuildTitle = 'Post-Build status unknown';
-            postBuildClass = '';
-        }
-
-        if (postBuildPipelineUrl && postBuildStatus !== 'not-run') {
-            plrsContent += `<a href="${postBuildPipelineUrl}" target="_blank" title="${postBuildTitle}" class="plr-icon ${postBuildClass}">${postBuildIcon}</a> `;
-        } else {
-            plrsContent += `<span class="plr-icon plr-no-link ${postBuildClass}" title="${postBuildTitle}">${postBuildIcon}</span> `;
-        }
-    }
-
     // ITS pipeline icon - show status based on outcome
     let itsIcon, itsTitle, itsClass;
     if (itsStatus === 'not-run') {
@@ -849,6 +816,38 @@ function createRow(result) {
         plrsContent += `<a href="${releasePipelineUrl}" target="_blank" title="${releaseTitle}" class="plr-icon ${releaseClass}">${releaseIcon}</a>`;
     } else {
         plrsContent += `<span class="plr-icon plr-no-link ${releaseClass}" title="${releaseTitle}">${releaseIcon}</span>`;
+    }
+
+    // Post-Build pipeline icon follows ITS and release when recorded.
+    if (postBuildConfigured) {
+        let postBuildIcon, postBuildTitle, postBuildClass;
+        if (postBuildStatus === 'not-run') {
+            postBuildIcon = '⚪';
+            postBuildTitle = 'Post-Build did not run (earlier stage failed)';
+            postBuildClass = 'plr-not-run';
+        } else if (postBuildStatus === 'failed') {
+            postBuildIcon = '🔴';
+            postBuildTitle = 'Post-Build failed';
+            postBuildClass = '';
+        } else if (postBuildStatus === 'success') {
+            postBuildIcon = '🟢';
+            postBuildTitle = 'Post-Build succeeded';
+            postBuildClass = '';
+        } else if (postBuildStatus === 'pending') {
+            postBuildIcon = '⏳';
+            postBuildTitle = 'Post-Build pending';
+            postBuildClass = '';
+        } else {
+            postBuildIcon = '❓';
+            postBuildTitle = 'Post-Build status unknown';
+            postBuildClass = '';
+        }
+
+        if (postBuildPipelineUrl && postBuildStatus !== 'not-run') {
+            plrsContent += `<a href="${postBuildPipelineUrl}" target="_blank" title="${postBuildTitle}" class="plr-icon ${postBuildClass}">${postBuildIcon}</a> `;
+        } else {
+            plrsContent += `<span class="plr-icon plr-no-link ${postBuildClass}" title="${postBuildTitle}">${postBuildIcon}</span> `;
+        }
     }
 
     // Create the row

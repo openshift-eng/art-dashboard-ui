@@ -4,6 +4,7 @@
 Unit tests for the ART Build History Flask application.
 """
 
+import json
 import os
 import sys
 from datetime import datetime, timezone
@@ -203,6 +204,95 @@ def test_cancelled_build_details(client, cancelled_build):
     assert response.status_code == 200
     assert '🚫</span> Canceled' in response.get_data(as_text=True)
     assert cancelled_build.build_pipeline_url in response.get_data(as_text=True)
+
+
+@pytest.mark.parametrize('pipeline', ['', 'https://jenkins.example/post-build/1'])
+def test_post_build_pipeline_in_build_status(client, pipeline):
+    """
+    Show the recorded post-build link or N/A within Build Status.
+    """
+    with patch.object(client.application, 'safe_redis_get', new_callable=AsyncMock) as cached:
+        cached.return_value = json.dumps(
+            {'nvr': 'rhcos-node-image-5.1-1', 'outcome': 'success', 'post_build_pipeline': pipeline}
+        )
+        response = client.get('/build?nvr=rhcos-node-image-5.1-1&record_id=record')
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    status = html.split('<h3>Build Status</h3>', 1)[1].split('</section>', 1)[0]
+    field = status.split('<label>Post-Build Pipeline</label>', 1)[1].split('</div>', 1)[0]
+    if pipeline:
+        assert f'href="{pipeline}"' in field
+    else:
+        assert '<span>N/A</span>' in field
+
+
+@pytest.fixture
+def post_build_record():
+    """
+    Deserialize a successful BigQuery row using the installed dependency.
+    """
+    from artcommonlib.konflux.konflux_build_record import KonfluxBuildRecord
+    from artcommonlib.konflux.konflux_db import KonfluxDb
+
+    with patch('artcommonlib.bigquery.BigQueryClient'):
+        source = KonfluxDb()
+        source.bind(KonfluxBuildRecord)
+        record = source.from_result_row(
+            {
+                'name': 'rhcos-node-extensions',
+                'nvr': 'rhcos-node-extensions-container-v5.1.0-202612132125.p2.g4386d4e.assembly.stream.el9',
+                'record_id': 'post-build-record',
+                'group': 'openshift-5.1',
+                'assembly': 'stream',
+                'outcome': 'success',
+                'post_build_pipeline': 'https://jenkins.example/post-build/886',
+                'start_time': datetime(2026, 12, 13, 21, 25, tzinfo=timezone.utc),
+                'end_time': datetime(2026, 12, 13, 22, tzinfo=timezone.utc),
+            }
+        )
+
+    def database():
+        db = MagicMock()
+
+        async def search(**kwargs):
+            if db.bind.call_args.args[0] is KonfluxBuildRecord:
+                yield record
+
+        db.search_builds_by_fields.side_effect = search
+        return db
+
+    with patch('app.KonfluxDb', side_effect=database):
+        yield record
+
+
+def test_search_preserves_post_build_pipeline_from_bigquery(client, post_build_record):
+    """
+    Preserve a successful callback URL through model conversion and the search API.
+    """
+    response = client.get(
+        '/search?name=rhcos-node-extensions&group=openshift-5.1&outcome=Success'
+        '&hermetic=both&dateRange=2026-12-12+to+2026-12-14',
+        headers={'X-Requested-With': 'XMLHttpRequest'},
+    )
+    assert response.status_code == 200
+    record = response.get_json()['builds'][0]
+    assert record['nvr'] == post_build_record.nvr
+    assert record['post_build_pipeline_url'] == 'https://jenkins.example/post-build/886'
+
+
+def test_details_refresh_legacy_cache_without_post_build_pipeline(client, post_build_record):
+    """
+    Fetch complete records instead of reusing old cached data that lost the URL.
+    """
+    old_key = f'appdata:art-build-history:build-record:{post_build_record.record_id}'
+    old_record = {'nvr': post_build_record.nvr, 'outcome': 'success'}
+    with patch.object(client.application, 'safe_redis_get', new_callable=AsyncMock) as cached:
+        cached.side_effect = lambda key: json.dumps(old_record) if key == old_key else None
+        response = client.get(f'/build?nvr={post_build_record.nvr}&record_id={post_build_record.record_id}')
+    assert response.status_code == 200
+    status = response.get_data(as_text=True).split('<h3>Build Status</h3>', 1)[1].split('</section>', 1)[0]
+    assert 'href="https://jenkins.example/post-build/886"' in status
+    assert cached.await_args.args[0] != old_key
 
 
 def test_cancelled_build_logs(client, cancelled_build):
