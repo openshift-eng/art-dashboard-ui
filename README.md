@@ -10,12 +10,12 @@ images load independently and missing platforms are marked explicitly.
 Use **Search by build ID** from any page to open a build directly. Both
 the ART ID `4.22.9.8.202611200836-0` and the dashboard ID
 `4.22-9.8-202611200836` select the same build. The dashboard searches
-the selected stream's full discovery scan, opens the matching row and loads
+the discovery scan for the stream in the ID, opens the matching row and loads
 its node and extensions details. Share the resulting `?build=...` URL or
 select **View all builds** to return to the stream.
 
 **Refresh** rechecks the selected group's configuration and scans its registry
-tags in the background. A successful refresh shows the newest build for each configured RHEL version.
+tags in the background. A refresh preserves a build search. In history it returns to the newest build for each configured RHEL version.
 If the scan fails, the current rows stay visible. Concurrent refreshes of the
 same group share one scan, with at least five seconds between starts.
 
@@ -24,6 +24,17 @@ The **From ART** badge beside **Build history** shows the group's current
 **Kernel** groups architectures with matching node kernel versions and
 labels them when versions differ. Expand a build to see the full list
 of kernel RPMs under each node and extensions pullspec.
+
+## Share a build
+
+- [Build details](https://layered-rhcos.apps.artc2023.pc3z.p1.openshiftapps.com/?build=4.22.9.8.202611200836-0) opens the matching history row.
+- [Kernel checks](https://layered-rhcos.apps.artc2023.pc3z.p1.openshiftapps.com/builds/4.22-9.8-202611200836#split) jumps to the split verdict. This example shows an aarch64 64k kernel at `687.69.1` and a base kernel at `687.68.1`.
+- [RPM changes](https://layered-rhcos.apps.artc2023.pc3z.p1.openshiftapps.com/builds/4.22-9.8-202611200836?compare=4.22-9.8-202611131014) opens a specific comparison. Select **Show RPM changes** and copy the address to share your own diff.
+
+Once a complete check has populated Redis, both build URLs include a
+server-rendered verdict in the title, Open Graph metadata and a
+non-JavaScript summary. Cold visits still need the asynchronous checks.
+Pinned scans skip cached previews.
 
 ## Compare a build
 
@@ -40,7 +51,7 @@ from `/usr/share/openshift/base/meta.json` and extensions from
 `/usr/share/rpm-ostree/extensions.json`. The search field filters both tables.
 An empty extensions manifest and an unavailable inventory are different results.
 **Show RPM changes** compares against the previous build of the same RHEL
-version by default when available. You can select any other build in that
+version by default when available. Otherwise the newest other build is selected. You can select any other build in that
 OpenShift stream. Differences include additions, removals and EVR changes,
 grouped by image, platform, package name and RPM architecture. Missing
 inventories are skipped and listed. **Stream timeline** lists the entire
@@ -70,6 +81,7 @@ discovered history without triggering extractions for every row.
   assembly NVR or identified from a matching nightly. With no pin, the latest
   successful stream DTK completed by assembly basis time or RHCOS build time
   is labeled a candidate. A candidate mismatch alone cannot predict rejection.
+  Follow the DTK NVR to its exact ART Build History record.
   Konflux reports the build-wide RPM set. To use a snapshot locally, set
   `DTK_SNAPSHOT` to a gzipped JSON export of [scripts/dtk.sql](scripts/dtk.sql).
 - Each kernel links to the exact RPM in Brew when available. **Not found**
@@ -79,6 +91,7 @@ discovered history without triggering extractions for every row.
 
 ## JSON API
 
+For doozer, chai and other automation, use the JSON endpoints below.
 The dashboard and API are accessible over HTTPS without signing in. When
 discovery or inspection is pending, retry the same URL after the
 `Retry-After` interval on HTTP 202 or 429. A partial response lists unavailable
@@ -94,6 +107,16 @@ checks separately. The following paths are relative to the dashboard root.
 | `/api/builds/4.22-9.8-202611200836?packages=1` | Report with full inventories |
 | `/api/builds/4.22-9.8-202611200836?compare=4.22-9.8-202611131014` | RPM changes from the comparison build |
 
+The full report includes `nightly_coverage.checked`, `total` and
+`unavailable`. Each unavailable entry names the nightly, manifest URL and
+failure reason. Transient network and selected HTTP failures get up to two
+retries. A missing `release.txt` (HTTP 404) is skipped until the next lookup
+after cache expiry.
+
+To refresh discovery, POST to `/api/streams/4.22/refresh` once, then poll
+the same path with GET while pending. An expired observation returns HTTP
+409. Drop `observed` to request the latest scan.
+
 ## Run locally
 
 Install uv, Make, the GitHub CLI (`gh`) with access to the repository, and
@@ -103,6 +126,9 @@ Install uv, Make, the GitHub CLI (`gh`) with access to the repository, and
 ```sh
 make run
 ```
+
+For public GitHub access with Git and no GitHub CLI, use `make run PUBLIC_BUILD_DATA=1`.
+See [registry access](DEPLOYMENT.md#registry-access) for required Quay repositories.
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Press Ctrl+C to stop.
 For local Git access instead of GitHub, set `BUILD_DATA` to a checkout
@@ -146,6 +172,7 @@ its lifetime. After expiry the next cache miss collects the data again.
 | `v1:manifest:<repository>:<timestamped-tag>` | Manifest list, platform digests and image metadata |
 | `v1:inventory:<role>:<architecture>:<digest-pullspec>` | RPM rows with the original epoch and RPM architecture |
 | `v1:dtk:<digest-pullspec>` | Driver Toolkit NVR |
+| `v1:summary:<dashboard-build-id>` | Split verdict and kernel description for link previews |
 
 The first successful lookup populates the corresponding key. New processes
 and users can reuse it without executing the matching `oc` command. An empty
@@ -155,9 +182,11 @@ unavailable, the worker falls back to the existing collector and bypasses
 Redis for 30 seconds.
 
 **Refresh** still discovers new tags. Floating tags, new stream scans, release
-phases and the comparison verdict stay outside this shared cache. Published
+phases and the payload prediction stay outside this shared cache. Published
 timestamped tags are assumed immutable. A registry retag would require
-invalidating the affected manifest key and refreshing the stream.
+invalidating the affected manifest and summary keys and refreshing the stream.
+
+### Development and testing
 
 `make venv` syncs the locked dependencies with Python 3.11 in `.venv-rhcos`
 so other branches can keep their own `.venv`. The run, test and lint rules
@@ -173,7 +202,9 @@ make lint
 The [deployment guide](DEPLOYMENT.md) covers registry access, the two
 binary builds, public HTTPS and DTK refresh. With `oc` pointed at
 the target cluster and the `layered-rhcos` project prepared, run `make deploy`.
-Use `make publish` for code-only changes.
+Use `make publish` for code-only changes and `make rollout` for manifest changes.
+Run `make sync-dtk` to refresh the optional Konflux snapshot from a workstation
+with ART BigQuery access.
 
 ## Read-only probes
 
@@ -274,9 +305,3 @@ timestamped publications. All 16 platform digests matched. The x86_64 pins
 use `ocp-v5.0-art-dev` while the observed tags use `ocp-v4.0-art-dev`. Keep
 repository provenance when comparing digests. The #1049-style regression
 changes a commit in memory to simulate a mismatched pair.
-
-For doozer and chai integrations, poll the JSON API above. The dashboard
-stores completed split summaries under `appdata:layered-rhcos:v1:summary:<id>`
-for link previews and non-JavaScript clients. A first visit without a cached
-summary still needs the asynchronous checks. Append `#split` to a comparison
-page to link to kernel checks, or `?compare=<dashboard-build-id>` to open a diff.
