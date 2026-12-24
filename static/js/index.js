@@ -189,7 +189,7 @@ function openPanel(panel) {
     }
     url.searchParams.set('view', 'evidence');
     const summary = element('span');
-    summary.dataset.loading = 'Loading DTK and Brew links…';
+    summary.dataset.loading = 'Checking DTK compatibility and Brew availability…';
     links.append(summary);
     loadMetadata(summary, url, data => {
         summary.remove();
