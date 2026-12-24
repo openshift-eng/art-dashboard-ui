@@ -5,8 +5,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function loadMetadata(cell, endpoint, render, retry = false) {
     const url = new URL(endpoint, location.href);
     if (retry) url.searchParams.set('retry', '1');
-    const loading = cell.dataset.loading;
-    cell.textContent = loading || 'Loading…';
+    cell.textContent = cell.dataset.loading || 'Loading…';
     try {
         // Allow 12 minutes of extraction attempts plus queue and evidence time.
         const deadline = Date.now() + 15 * 60 * 1000;
@@ -15,7 +14,7 @@ async function loadMetadata(cell, endpoint, render, retry = false) {
             const result = await response.json();
             if (response.status === 202 || response.status === 429) {
                 if (response.status === 202) url.searchParams.delete('retry');
-                cell.textContent = loading || (result.state === 'running' ? 'Loading…' : 'Queued…');
+                cell.textContent = cell.dataset.loading || (result.state === 'running' ? 'Loading…' : 'Queued…');
                 await delay(Math.min(1000 * (attempt + 1), 5000));
                 continue;
             }

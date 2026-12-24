@@ -18,6 +18,10 @@ from rhcos_dashboard.registry import DiscoveryError
 from rhcos_dashboard.tag_index import scan_stream
 
 BATCH_SIZE = 3
+# Include the build page styles in the initial HTML so first paint needs no additional requests.
+_BUILD_STYLES = '\n'.join(
+    (Path(__file__).parent / 'static/css' / name).read_text() for name in ('base.css', 'contents.css', 'comparison.css')
+)
 app = Flask(__name__)
 app.json.sort_keys = False  # Keep the configured architecture order in pullspecs.
 app.config.update(
@@ -369,7 +373,15 @@ def build_preview():
     parsed = parse_build_id(identity)
     if not parsed or request.args.get('observed'):
         return {}
-    job = _worker.submit(_read_summary, parsed[1])
+    if request.endpoint == 'comparison' and request.headers.get('Sec-Fetch-Mode') == 'navigate':
+        # Browsers fetch a cold preview asynchronously. Preserve unfurls for non-JS clients.
+        with _summary_lock:
+            return {'preview': _summaries.get(parsed[1])}
+    return _cached_preview(parsed[1])
+
+
+def _cached_preview(identity):
+    job = _worker.submit(_read_summary, identity)
     try:
         preview = job.result(timeout=0.5)
     except TimeoutError:
@@ -447,13 +459,25 @@ def _remember_summary(identity, images, checks, stream):
     _worker.submit(cache.put, 'summary:v2:' + identity, summary)
 
 
+@app.get('/api/builds/<identity>/summary')
+def cached_build_summary(identity):
+    parsed = parse_build_id(identity)
+    if not parsed:
+        return {'error': 'Invalid build ID'}, 400
+    return _cached_preview(parsed[1])
+
+
 @app.get('/builds/<identity>')
 def comparison(identity: str, version: str | None = None):
     parsed = parse_build_id(identity)
     if not parsed or (version and version != parsed[0]):
         abort(404)
     return render_template(
-        'comparison.html', stream=parsed[0], identity=parsed[1], observed=request.args.get('observed')
+        'comparison.html',
+        stream=parsed[0],
+        identity=parsed[1],
+        observed=request.args.get('observed'),
+        build_styles=_BUILD_STYLES,
     )
 
 

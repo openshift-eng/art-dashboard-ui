@@ -41,8 +41,6 @@ function kernelLink(rpm, label = rpm.nevra) {
 
 function renderChecks(container, result) {
     const header = element('div', '', 'report-links');
-    const blockers = result.issues.some(issue => issue.code);
-    header.append(element('strong', result.payload, 'badge ' + (blockers ? 'danger' : '')));
     const gaps = Object.values(result.gap_seconds).filter(value => value !== null).map(Math.abs);
     if (gaps.length) {
         const max = Math.max(...gaps);
@@ -52,17 +50,18 @@ function renderChecks(container, result) {
         header.append(element('span', 'No kernel split detected', 'success'));
     }
     container.append(header);
-    const caveats = element('details', '', 'muted');
-    caveats.append(element('summary', 'How gen-payload impact is estimated'),
-        element('p', 'This estimate checks kernel consistency and explicit assembly pins. Inherited dependencies, applied permits and automatic DTK replacements can change the final decision.'));
-    container.append(caveats);
     if (result.dtk_snapshot?.stale) {
         container.append(element('p', 'DTK snapshot is over 24 hours old. Newer builds may be missing.', 'warning'));
     }
     for (const issue of result.issues) {
         const row = element('div', '', 'finding');
-        row.append(element('strong', issue.kind, issue.code ? 'danger' : 'warning'), ' · ', issue.detail);
-        if (issue.code) row.append(element('div', issue.code + (issue.permittable ? ' · Permittable' : ' · Non-permittable'), 'muted'));
+        const dtk = issue.kind === 'DTK candidate mismatch' || issue.kind === 'DTK mismatch';
+        row.append(element('strong', issue.kind, !dtk && issue.code ? 'danger' : 'warning'), ' · ', issue.detail);
+        if (dtk) {
+            row.append(element('div', 'Build-sync may replace this DTK with one that matches the RHCOS kernel.', 'muted'));
+        } else if (issue.code) {
+            row.append(element('div', issue.code + (issue.permittable ? ' · Permittable' : ' · Non-permittable'), 'muted'));
+        }
         container.append(row);
     }
     if (result.unavailable.length) {
@@ -80,8 +79,7 @@ function renderChecks(container, result) {
     for (const dtk of result.dtks) {
         const line = element('div', '', 'evidence');
         line.append(element('strong', 'DTK · ' + dtk.target + (dtk.pinned ? ' · pinned' : ' · candidate by time')),
-            external(dtk.nvr, dtk.url), element('code', dtk.kernels.join(' · ') || 'No kernel data'),
-            element('span', 'Konflux snapshot ' + dtk.exported + ' UTC', 'muted'));
+            external(dtk.nvr, dtk.url), element('code', dtk.kernels.join(' · ') || 'No kernel data'));
         container.append(line);
     }
     if (!result.dtks.length) {

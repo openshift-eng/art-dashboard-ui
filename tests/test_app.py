@@ -657,3 +657,27 @@ def test_brew_links_need_only_one_platform(history, monkeypatch):
         assert result['kernels'][0]['brew']['url'] == 'https://brew.example/1'
     assert all(call.args[:2] == ('node', 'x86_64') for call in lookup.call_args_list)
     brew.assert_called_with(('kernel-core-6.12-1.x86_64',), False)
+
+
+def test_browser_build_shell_does_not_wait_for_data(monkeypatch):
+    from unittest.mock import Mock
+
+    identity = '5.1-9.8-202612241123'
+    client = app.app.test_client()
+    monkeypatch.setattr(app, '_summaries', {})
+    lookup = Mock(return_value={'id': identity, 'verdict': 'No kernel split detected'})
+    monkeypatch.setattr(app, '_read_summary', lookup)
+    monkeypatch.setattr(app, '_catalog', Mock(side_effect=AssertionError('unexpected catalog lookup')))
+    headers = {'Sec-Fetch-Mode': 'navigate'}
+    page = client.get('/builds/' + identity, headers=headers)
+    assert page.status_code == 200
+    assert f'<h1>{identity}</h1>' in page.text
+    assert '<th>Node kernel</th>' in page.text and 'Node · Multi-arch manifest' in page.text
+    assert 'Resolving image pullspecs…' in page.text
+    assert '<style>' in page.text and '<script defer' in page.text
+    url = f'/api/builds/{identity}/summary'
+    assert f'data-summary="{url}"' in page.text
+    assert 'data-summary=' not in client.get('/builds/' + identity + '?observed=old', headers=headers).text
+    lookup.assert_not_called()
+    assert client.get(url).json['preview']['id'] == identity
+    assert client.get('/api/builds/bad/summary').status_code == 400

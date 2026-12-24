@@ -24,12 +24,6 @@
 #timeline > div { max-height: 35vh; overflow: auto; }
 #timeline p { border-left: 2px solid var(--border-control); padding-left: 12px; color: var(--muted); }
 #timeline a { font-family: var(--mono); }
-.checks .badge {
-    background: var(--surface-raised);
-    border: 1px solid var(--border-control);
-    border-radius: 4px;
-    padding: 3px 8px;
-}
 .checks .finding {
     padding: 8px 12px;
     margin: 8px 0;
@@ -71,7 +65,6 @@
     .comparison .platform section { padding: 10px; }
 }
 
-.checks details summary { cursor: pointer; color: var(--accent); }
 #matrix table { min-width: 960px; }
 
 .comparison .rpm-filter {

@@ -1,11 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ identity }} · Layered RHCOS{% endblock %}
-{% block head %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/contents.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/comparison.css') }}">
-{% endblock %}
+{% block styles %}<style>{{ build_styles|safe }}</style>{% endblock %}
 {% block content %}
     <section class="results-container comparison" data-id="{{ identity }}"
+             {% if not observed and not preview %}data-summary="{{ url_for('cached_build_summary', identity=identity) }}"{% endif %}
              data-report="{{ url_for('build_report', identity=identity, observed=observed) }}"
              data-timeline="{{ url_for('timeline', version=stream) }}"
              data-packages="{{ url_for('packages', version=stream, publication=identity, format='records') }}">
@@ -22,7 +20,7 @@
             </div>
             <form id="compare" class="report-links">
                 <label>Compare with
-                    <select id="baseline" aria-label="Baseline build" disabled></select>
+                    <select id="baseline" aria-label="Baseline build" disabled><option value="">Loading builds…</option></select>
                 </label>
                 <button disabled>Show RPM changes</button>
             </form>
@@ -36,17 +34,30 @@
             </div>
             {% endif %}
             <div id="report-progress" class="muted"
-                 data-loading="{{ 'Checking DTK compatibility and Brew availability…' if preview else 'Loading kernel inventories and build checks…' }}"></div>
+                 data-loading="{{ 'Checking DTK compatibility and Brew availability…' if preview else 'Loading kernel inventories and build checks…' }}">Loading build details…</div>
         </div>
-        <div id="matrix" class="packages"></div>
+        <div id="matrix" class="packages">
+            <table>
+                <thead><tr><th>Architecture</th><th>Node kernel</th><th>DTK development RPMs (build-wide)</th><th>Extensions kernels</th><th>Build gap</th></tr></thead>
+                <tbody><tr><td colspan="5" class="muted">Resolving architectures…</td></tr></tbody>
+            </table>
+        </div>
         <div class="toolbar">
             <h2>Node and extensions RPMs</h2>
             <label>Filter both images
                 <input id="filter" type="search" placeholder="Name, version, release or EVR">
             </label>
         </div>
-        <div id="manifests" class="pair"></div>
-        <div id="inventories" data-loading="Resolving image pullspecs…"></div>
+        <div id="manifests" class="pair">
+            {% for role in ('node', 'extensions') %}
+            <section id="{{ role }}">
+                <h3>{{ role|capitalize }} · Multi-arch manifest</h3>
+                <code class="muted">Loading manifest…</code>
+            </section>
+            {% endfor %}
+        </div>
+        <div id="image-progress" role="status" data-loading="Resolving image pullspecs…">Resolving image pullspecs…</div>
+        <div id="inventories"></div>
         <template id="inventory">
             <section>
                 <h3></h3>
@@ -65,7 +76,7 @@
     </section>
 {% endblock %}
 {% block scripts %}
-    <script src="{{ url_for('static', filename='js/metadata.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/checks.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/comparison.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/metadata.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/checks.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/comparison.js') }}"></script>
 {% endblock %}

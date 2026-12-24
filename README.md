@@ -31,10 +31,11 @@ of kernel RPMs under each node and extensions pullspec.
 - [Kernel checks](https://layered-rhcos.apps.artc2023.pc3z.p1.openshiftapps.com/builds/4.22-9.8-202611200836#split) jumps to the split verdict. This example shows an aarch64 64k kernel at `687.69.1` and a base kernel at `687.68.1`.
 - [RPM changes](https://layered-rhcos.apps.artc2023.pc3z.p1.openshiftapps.com/builds/4.22-9.8-202611200836?compare=4.22-9.8-202611131014) opens a specific comparison. Select **Show RPM changes** and copy the address to share your own diff.
 
-Once a complete check has populated Redis, both build URLs include a
-server-rendered verdict in the title, Open Graph metadata and a
-non-JavaScript summary. Cold visits still need the asynchronous checks.
-Pinned scans skip cached previews.
+Direct browser visits to `/builds/<id>` render the styled page immediately.
+The browser requests the cached verdict, image metadata and comparison
+baselines in parallel. Each inventory and its Brew links appear as they arrive.
+Link preview clients can still receive a cached verdict in the title, Open Graph
+metadata and a non-JavaScript summary. Pinned scans skip cached previews.
 
 ## Compare a build
 
@@ -69,12 +70,9 @@ discovered history without triggering extractions for every row.
   kernel RPMs between node and extensions. It flags different source commits,
   inconsistent tag labels and image creation times at least 30 minutes apart.
   A positive gap means extensions were built later.
-- The payload badge estimates kernel checks only. It distinguishes permittable
-  issues from a non-permittable RHCOS inherited kernel dependency conflict.
-  The latter requires explicit kernel dependencies and matching assembly pins
-  for both images on every configured architecture. The check does not resolve
-  all inherited assembly data, applied permits or automatic DTK replacements.
-  A 64k split alone is a warning.
+- The build page warns when DTK and RHCOS kernels differ. Build-sync may
+  replace the DTK with a matching build. The JSON API retains the kernel-only
+  payload estimate for integrations.
 - Assembly matches use platform digests in the group's revision of
   `releases.yml`. Nightly links use the latest 30 public x86_64 release-controller
   tags at most. The roles shown match the digests in the nightly's
@@ -110,6 +108,7 @@ checks separately. The following paths are relative to the dashboard root.
 | `/api/streams` | Layered groups and configuration failures |
 | `/api/streams/4.22/builds` | Newest-first timeline and scan completeness |
 | `/api/builds/4.22.9.8.202611200836-0` | Both images, kernels, checks and release evidence |
+| `/api/builds/4.22-9.8-202611200836/summary` | Cached split preview only, or `{}` when unavailable |
 | `/api/builds/4.22-9.8-202611200836?view=images` | Image metadata without RPM extraction |
 | `/api/builds/4.22-9.8-202611200836?view=dtk` | Stream DTK candidate compared with node kernels only |
 | `/api/builds/4.22-9.8-202611200836?view=splits` | Local kernel checks without external evidence |

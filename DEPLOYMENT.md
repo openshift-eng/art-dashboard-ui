@@ -116,7 +116,7 @@ stdin and returns a JSON array of up to 5000 records. The query exports 180
 days of successful driver-toolkit records, including only kernel development
 RPMs and selected build metadata. Only compressed results enter the ConfigMap.
 BigQuery credentials remain on the workstation. Repeat the command after
-new DTK builds. The dashboard displays the export time. Allow for ConfigMap
+new DTK builds. Allow for ConfigMap
 propagation. A new lookup rechecks the latest available DTK snapshot.
 
 ## Build refresh every 30 minutes

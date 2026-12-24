@@ -9,7 +9,7 @@
     {% endif %}
     <title>{% if preview %}{{ preview.verdict }} · {% endif %}{% block title %}Layered RHCOS{% if stream %} · OpenShift {{ stream }}{% endif %}{% endblock %}</title>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/palette.svg') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    {% block styles %}<link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">{% endblock %}
     {% block head %}{% endblock %}
 </head>
 <body class="dashboard">

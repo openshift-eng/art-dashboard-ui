@@ -154,15 +154,12 @@ function renderImages(data) {
     pin.href = '?observed=' + encodeURIComponent(data.observed);
     pin.title = 'Available while this scan remains cached';
     observed.append(pin);
-    const containers = document.querySelector('#manifests');
     for (const [role, image] of Object.entries(data.images)) {
-        const card = element('section');
-        card.id = role;
-        const heading = element('h3', roles[role] + ' · Multi-arch manifest');
-        const code = element('code', image.manifest || image.error);
-        if (image.manifest) heading.append(copyButton(code, 'Copy ' + roles[role] + ' manifest'));
-        card.append(heading, code);
-        containers.append(card);
+        const card = document.getElementById(role);
+        const code = card.querySelector('code');
+        code.textContent = image.manifest || image.error;
+        code.classList.remove('muted');
+        if (image.manifest) card.querySelector('h3').append(copyButton(code, 'Copy ' + roles[role] + ' manifest'));
     }
     renderMatrix(data, true);
     const inventories = document.querySelector('#inventories');
@@ -226,7 +223,29 @@ compare.addEventListener('submit', async event => {
 input.addEventListener('input', () => filters.forEach(filter => filter()));
 const imagesURL = new URL(report);
 imagesURL.searchParams.set('view', 'images');
-loadMetadata(document.querySelector('#inventories'), imagesURL, renderImages);
+async function showCachedSummary() {
+    const progress = document.querySelector('#report-progress');
+    if (!page.dataset.summary) return;
+    try {
+        const response = await fetch(page.dataset.summary, {cache: 'no-store', signal: AbortSignal.timeout(3000)});
+        if (!response.ok) return;
+        const {preview} = await response.json();
+        if (!preview || !progress.isConnected) return;
+        const line = element('div', '', 'report-links');
+        if (preview.labels?.length) {
+            for (const label of preview.labels) line.append(element('span', label, 'warning'));
+        } else {
+            line.append(element('span', preview.verdict, 'success'));
+        }
+        progress.before(line);
+        progress.dataset.loading = 'Checking DTK compatibility and Brew availability…';
+    } catch {
+        // The independent full report still runs when Redis is unavailable.
+    }
+}
+
+showCachedSummary();
+loadMetadata(document.querySelector('#image-progress'), imagesURL, renderImages);
 loadMetadata(baseline, page.dataset.timeline, ({builds}) => {
     const current = builds.find(build => build.id === page.dataset.id);
     if (!current) return;
