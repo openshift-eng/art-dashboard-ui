@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+from contextlib import contextmanager
 from functools import lru_cache
 from time import monotonic
 from urllib.parse import quote
@@ -37,26 +38,37 @@ def _client() -> Redis | None:
     )
 
 
-def _access(key: str, value: bytes | None = None) -> bytes | None:
+@contextmanager
+def _connection():
     global _retry_after
     if monotonic() < _retry_after:
-        return None
+        yield None
+        return
     try:
         client = _client()
-        if client is None:
-            return None
-        if value is None:
-            return client.get(_PREFIX + key)
-        client.set(_PREFIX + key, value, ex=_TTL_SECONDS)
     except (RedisError, art_redis.RedisError, OSError, ValueError) as error:
-        # Avoid leaking URLs or credentials. Do not delay every arch during an outage.
-        _retry_after = monotonic() + 30
-        _LOG.warning('Redis unavailable (%s). Bypassing cache for 30 seconds.', type(error).__name__)
-    return None
+        _unavailable(error)
+        client = None
+    try:
+        yield client
+    except (RedisError, art_redis.RedisError, OSError) as error:
+        _unavailable(error)
+
+
+def _unavailable(error):
+    global _retry_after
+    _retry_after = monotonic() + 30
+    _LOG.warning('Redis unavailable (%s). Bypassing cache for 30 seconds.', type(error).__name__)
 
 
 def get(key: str) -> dict | None:
-    raw = _access(key)
+    with _connection() as client:
+        if client is not None:
+            return _decode(client.get(_PREFIX + key))
+    return None
+
+
+def _decode(raw):
     if raw is None:
         return None
     try:
@@ -73,4 +85,26 @@ def get(key: str) -> dict | None:
 def put(key: str, data: dict) -> None:
     document = json.dumps(data, separators=(',', ':')).encode()
     if len(document) <= _MAX_BYTES:
-        _access(key, document)
+        with _connection() as client:
+            if client is not None:
+                client.set(_PREFIX + key, document, ex=_TTL_SECONDS)
+
+
+def get_many(keys: list[str]) -> dict[str, dict]:
+    """Read a batch of small records in one round trip."""
+    with _connection() as client:
+        if client is not None and keys:
+            values = client.mget([_PREFIX + key for key in keys])
+            return {key: data for key, raw in zip(keys, values, strict=True) if (data := _decode(raw))}
+    return {}
+
+
+def put_many(records: dict[str, dict]) -> None:
+    with _connection() as client:
+        if client is not None and records:
+            with client.pipeline(transaction=False) as batch:
+                for key, record in records.items():
+                    document = json.dumps(record, separators=(',', ':')).encode()
+                    if len(document) <= _MAX_BYTES:
+                        batch.set(_PREFIX + key, document, ex=_TTL_SECONDS)
+                batch.execute()

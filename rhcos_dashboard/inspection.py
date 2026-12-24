@@ -12,7 +12,9 @@ from artcommonlib import arch_util, exectools, oc_image_info, util
 
 from .config import ARCHES, DIGEST, REPOSITORY, Payload
 from .discovery import parse_tag
+from .layer import extract_extensions
 from .packages import Package, parse_inventory
+from .repodata import repository_packages
 
 _METADATA = {'node': '/usr/share/openshift/base/meta.json', 'extensions': '/usr/share/rpm-ostree/extensions.json'}
 _LABELS = (
@@ -161,18 +163,28 @@ async def extract_inventory(
     # Each timed-out transfer may leave partial metadata. Retry in a fresh directory.
     for deadline in (timeout, 2 * timeout, 3 * timeout):
         with tempfile.TemporaryDirectory(prefix='rhcos-') as directory:
-            command = [
-                'oc',
-                'image',
-                'extract',
-                f'{pullspec}[-1]',
-                '--path',
-                f'{source}:{directory}',
-                '--confirm',
-                f'--registry-config={registry_config}',
-            ]
             try:
-                rc, _, _ = await exectools.cmd_gather_async(command, check=False, timeout=deadline)
+                if image == 'extensions':
+                    # Keep a progressing download alive, but cap all attempts at 1+2+3 timeout periods.
+                    remaining = 6 * timeout - (monotonic() - start)
+                    if remaining <= 0:
+                        state = 'timeout'
+                        break
+                    async with asyncio.timeout(remaining):
+                        await extract_extensions(repository, digest, registry_config, Path(directory), deadline)
+                    rc = 0
+                else:
+                    command = [
+                        'oc',
+                        'image',
+                        'extract',
+                        f'{pullspec}[-1]',
+                        '--path',
+                        f'{source}:{directory}',
+                        '--confirm',
+                        f'--registry-config={registry_config}',
+                    ]
+                    rc, _, _ = await exectools.cmd_gather_async(command, check=False, timeout=deadline)
                 path = Path(directory, Path(source).name)
                 if rc:
                     state = 'extraction failed'
@@ -181,7 +193,11 @@ async def extract_inventory(
                 elif path.is_symlink() or path.stat().st_size > 16 * 1024 * 1024:
                     state = 'unsupported metadata'
                 else:
-                    packages = parse_inventory(image, arch, json.loads(path.read_bytes()))
+                    document = json.loads(path.read_bytes())
+                    if image == 'extensions' and document == {}:
+                        packages = repository_packages(Path(directory), arch)
+                    else:
+                        packages = parse_inventory(image, arch, document)
                     state = 'complete'
             except TimeoutError:
                 continue

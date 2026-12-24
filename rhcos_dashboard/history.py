@@ -35,6 +35,9 @@ def _inventory(role: str, arch: str, pullspec: str, registry_config: str) -> Inv
     # Cache only successful inventories by immutable platform reference.
     key = f'inventory:{role}:{arch}:{pullspec}'
     cached = cache.get(key)
+    # Older collectors treated {} as proof that no RPMs were shipped.
+    if cached and cached.get('packages') == [] and not cached.get('verified_empty'):
+        cached = None
     if cached and isinstance(cached.get('packages'), list):
         try:
             rows = [[p['name'], p['epoch'], p['version'], p['release'], p['arch']] for p in cached['packages']]
@@ -47,10 +50,11 @@ def _inventory(role: str, arch: str, pullspec: str, registry_config: str) -> Inv
     cache.put(
         key,
         {
+            'verified_empty': not result.packages,
             'packages': [
                 {'name': p.name, 'epoch': p.raw_epoch, 'version': p.version, 'release': p.release, 'arch': p.rpm_arch}
                 for p in result.packages
-            ]
+            ],
         },
     )
     return result

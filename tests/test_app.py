@@ -444,7 +444,10 @@ def test_report_is_shareable_and_polls_all_platforms(history, monkeypatch):
         assert details['dtks'][0]['unmatched'] == ['kernel-devel-5.14-68.el9']
         assert details['images']['node']['platforms']['aarch64']['kernels']
         analyze.assert_not_called()
+    updated = {**candidate, 'kernels': ['kernel-devel-5.14-68.el9']}
+    source.return_value = done({**source.return_value.result(), 'dtks': [updated]})
     result = client.get(api).json
+    assert result['dtks'][0]['unmatched'] == []
     assert result['id'] == identity
     platform = result['images']['node']['platforms']['aarch64']
     assert platform['kernels'][0]['brew']['status'] == 'unknown'
@@ -453,7 +456,7 @@ def test_report_is_shareable_and_polls_all_platforms(history, monkeypatch):
         client.get(api + '?packages=1').json['images']['node']['platforms']['aarch64']['packages'][0]['name']
         == 'kernel-core'
     )
-    source.assert_called_once()
+    assert source.call_count == 3
 
 
 def test_latest_then_two_batches_and_partial_page(history):
@@ -561,14 +564,18 @@ def test_stream_renders_completed_split_from_memory_and_redis(history, stream, m
     checks = {'issues': [], 'unavailable': ['aarch64 extensions']}
     app._remember_summary(identity, images, checks, stream)
     assert not app._summaries
+    assert 'Loading kernel inventories and build checks…' in client.get('/builds/' + identity).text
     assert 'Expand for split check' in client.get('/?stream=5.0').text
     checks['unavailable'] = []
     app._remember_summary(identity, images, checks, stream)
     for source in ('memory', 'redis'):
         if source == 'redis':
-            store = {'summary:' + identity: app._summaries.pop(identity)}
+            store = {'summary:v2:' + identity: app._summaries.pop(identity)}
             monkeypatch.setattr(app.cache, 'get', store.get)
         html = client.get('/?stream=5.0').text
+        details = client.get('/builds/' + identity).text.split('id="split"', 1)[1].split('id="matrix"', 1)[0]
+        assert 'No kernel split detected' in details
+        assert 'Checking DTK compatibility and Brew availability…' in details
         assert 'Expand for split check' not in html
         assert 'No kernel split detected' in html and '5.14-68.el9' in html
         assert 'data-complete="true"' in html and 'Loading kernel…' not in html
@@ -613,3 +620,40 @@ def test_collapsed_dtk_uses_only_node(history, monkeypatch):
         result = client.get(api)
     assert result.json['dtks'][0]['unmatched'] == ['kernel-devel-6.12.0-211.84.1.el10_2']
     assert all(call.args[1] == 'base' for call in manifests.call_args_list)
+
+
+def test_brew_links_need_only_one_platform(history, monkeypatch):
+    from unittest.mock import Mock
+
+    from rhcos_dashboard.packages import parse_inventory
+
+    client, scans = history
+    repo = 'quay.io/org/repo'
+    build = Publication('5.0-9.8-202612161011', '5.0', '9.8', 'today', repo, {'node': 'base', 'extensions': 'extra'})
+    scans.set_result([Scan(repo, 'today', '', None, 1, [build], True, 0.1)])
+    digest = 'sha256:' + 'a' * 64
+    manifest = Future()
+    manifest.set_result({'pullspecs': {'x86_64': repo + '@' + digest}})
+    monkeypatch.setattr(app, 'pullspec_job', lambda *_: manifest)
+    inventory = Future()
+    inventory.set_result(
+        {
+            'packages': parse_inventory(
+                'node', 'x86_64', {'rpmdb.pkglist': [['kernel-core', None, '6.12', '1', 'x86_64']]}
+            )
+        }
+    )
+    lookup = Mock(return_value=inventory)
+    monkeypatch.setattr(app, 'inventory_job', lookup)
+    pending = Future()
+    brew = Mock(return_value={'kernel-core-6.12-1.x86_64': pending})
+    monkeypatch.setattr(app.evidence, 'brew_jobs', brew)
+    base = f'/api/streams/5.0/builds/{build.id}'
+    args = f'?role=node&arch=x86_64&digest={digest}&observed=today&brew=1'
+    assert client.get(base + '/kernel' + args).status_code == 202
+    pending.set_result({'status': 'recorded', 'url': 'https://brew.example/1'})
+    for endpoint in ('kernel', 'packages'):
+        result = client.get(f'{base}/{endpoint}{args}').json
+        assert result['kernels'][0]['brew']['url'] == 'https://brew.example/1'
+    assert all(call.args[:2] == ('node', 'x86_64') for call in lookup.call_args_list)
+    brew.assert_called_with(('kernel-core-6.12-1.x86_64',), False)

@@ -18,7 +18,7 @@ function table(parent, headings) {
     return grid.createTBody();
 }
 
-function renderMatrix(data) {
+function renderMatrix(data, loading = false) {
     const matrix = document.querySelector('#matrix');
     matrix.replaceChildren();
     const body = table(matrix, ['Architecture', 'Node kernel', 'DTK development RPMs (build-wide)', 'Extensions kernels', 'Build gap']);
@@ -29,14 +29,20 @@ function renderMatrix(data) {
         for (const [role, image] of Object.entries(data.images)) {
             if (role === 'extensions') {
                 const overlay = row.insertCell();
-                for (const dtk of data.dtks.filter(item => item.arches.includes(arch))) {
+                if (loading) overlay.textContent = 'Checking…';
+                for (const dtk of (data.dtks || []).filter(item => item.arches.includes(arch))) {
                     overlay.append(element('strong', dtk.target + (dtk.pinned ? ' · pinned' : ' · candidate')));
                     for (const nvr of dtk.kernels) overlay.append(element('code', nvr));
                 }
-                if (!overlay.childElementCount) overlay.textContent = 'Unavailable';
+                if (!loading && !overlay.childElementCount) overlay.textContent = 'Unavailable';
             }
             const cell = row.insertCell();
             const platform = image.platforms[arch];
+            if (loading && platform?.pullspec) {
+                platform.pendingCell = cell;
+                cell.textContent = 'Loading kernel RPMs…';
+                continue;
+            }
             if (!platform?.kernels?.length) cell.textContent = platform?.kernels ? 'No kernel RPMs' : 'Unavailable';
             for (const rpm of platform?.kernels || []) {
                 const link = kernelLink(rpm);
@@ -49,9 +55,16 @@ function renderMatrix(data) {
                 cell.append(link);
             }
         }
-        const gap = data.gap_seconds[arch];
+        const gap = data.gap_seconds?.[arch] ?? null;
         row.insertCell().textContent = gap === null ? 'Unknown' : (gap / 60).toFixed(1) + ' min';
     }
+}
+
+function updatePendingCell(cell, kernels) {
+    if (!cell?.isConnected) return;
+    cell.replaceChildren();
+    if (!kernels.length) cell.textContent = 'No kernel RPMs';
+    for (const rpm of kernels) cell.append(rpm.brew ? kernelLink(rpm) : element('code', rpm.nevra));
 }
 
 function inventory(pair, arch, role, image, observed) {
@@ -60,6 +73,8 @@ function inventory(pair, arch, role, image, observed) {
     const label = roles[role] + ' · ' + arch;
     section.querySelector('h3').textContent = roles[role];
     const status = section.querySelector('[role=status]');
+    const localFilter = section.querySelector('.rpm-filter');
+    localFilter.setAttribute('aria-label', 'Filter RPMs for ' + label);
     const ref = image.platforms[arch]?.pullspec;
     if (!ref) {
         section.dataset.count = 'unavailable';
@@ -77,13 +92,18 @@ function inventory(pair, arch, role, image, observed) {
     list.setAttribute('aria-label', label);
     list.querySelector('table').setAttribute('aria-label', label);
     loadMetadata(status, url, ({packages: rpms}) => {
+        const brew = new Map();
         function filter() {
-            const query = input.value.trim().toLowerCase();
-            const matches = query ? rpms.filter(rpm => rpm.nevra.toLowerCase().includes(query)) : rpms;
-            status.textContent = (query ? matches.length + ' of ' : '') + rpms.length + ' RPMs';
+            const terms = [input, localFilter].map(field => field.value.trim().toLowerCase()).filter(Boolean);
+            const matches = rpms.filter(rpm => {
+                const nevra = rpm.nevra.toLowerCase();
+                return terms.every(term => nevra.includes(term));
+            });
+            status.textContent = (terms.length ? matches.length + ' of ' : '') + rpms.length + ' RPMs';
             section.dataset.count = matches.length;
             const counts = Array.from(pair.children, child => child.dataset.count ?? '…');
             pair.previousElementSibling.lastChild.textContent = 'Node ' + counts[0] + ' · Extensions ' + counts[1];
+            const query = JSON.stringify(terms);
             if (!pair.parentElement.open || list.dataset.query === query) return;
             list.dataset.query = query;
             const rows = document.createDocumentFragment();
@@ -91,7 +111,9 @@ function inventory(pair, arch, role, image, observed) {
                 const row = element('tr');
                 row.title = rpm.nevra;
                 const evr = rpm.epoch + ':' + rpm.version + '-' + rpm.release;
-                for (const value of [rpm.name, rpm.epoch, rpm.version, rpm.release, evr]) row.insertCell().textContent = value;
+                const record = brew.get(rpm.nevra);
+                row.insertCell().append(record ? kernelLink(record, rpm.name) : rpm.name);
+                for (const value of [rpm.epoch, rpm.version, rpm.release, evr]) row.insertCell().textContent = value;
                 rows.append(row);
             }
             list.querySelector('tbody').replaceChildren(rows);
@@ -101,9 +123,27 @@ function inventory(pair, arch, role, image, observed) {
             list.hidden = false;
             list.scrollTop = 0;
         }
+        localFilter.disabled = false;
+        localFilter.addEventListener('input', filter);
         filters.push(filter);
         pair.parentElement.addEventListener('toggle', filter);
         filter();
+        const pending = image.platforms[arch].pendingCell;
+        const kernelRpms = rpms.filter(rpm => rpm.name.startsWith('kernel'));
+        updatePendingCell(pending, kernelRpms);
+        if (kernelRpms.length) {
+            const progress = element('div');
+            status.after(progress);
+            loadBrew(progress, url, kernels => {
+                for (const rpm of kernels) brew.set(rpm.nevra, rpm);
+                updatePendingCell(pending, kernels);
+                for (const row of list.querySelectorAll('tbody tr')) {
+                    const record = brew.get(row.title);
+                    if (record) row.cells[0].replaceChildren(kernelLink(record, record.name));
+                }
+                progress.remove();
+            });
+        }
     });
 }
 
@@ -124,6 +164,7 @@ function renderImages(data) {
         card.append(heading, code);
         containers.append(card);
     }
+    renderMatrix(data, true);
     const inventories = document.querySelector('#inventories');
     for (const arch of data.arches) {
         const section = element('details', '', 'platform');
@@ -139,7 +180,8 @@ function renderImages(data) {
     if (location.hash === '#node' || location.hash === '#extensions') {
         document.querySelector(location.hash).scrollIntoView({block: 'nearest'});
     }
-    loadMetadata(checks, report, result => {
+    loadMetadata(document.querySelector('#report-progress'), report, result => {
+        checks.replaceChildren();
         renderChecks(checks, result);
         renderMatrix(result);
         if (location.hash === '#split') checks.scrollIntoView();

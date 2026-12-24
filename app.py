@@ -4,7 +4,7 @@ import os
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from threading import Lock
-from time import monotonic, time
+from time import monotonic
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 
@@ -337,6 +337,22 @@ def build_data(version: str, publication: str, image: str | None, *, full_invent
     result, status = _job_response(inventory_job(role, arch, ref, config, retry))
     if status != 200:
         return result, status
+    if request.args.get('brew') == '1':
+        packages = kernels(result['packages'])
+        jobs = evidence.brew_jobs(tuple(f'{p.nvr}.{p.rpm_arch}' for p in packages), retry)
+        if any(not job.done() for job in jobs.values()):
+            return {'state': 'running'}, 202
+        return {
+            'kernels': [
+                {
+                    'name': p.name,
+                    'nevra': p.nevra,
+                    'nvr': p.nvr,
+                    'brew': jobs[f'{p.nvr}.{p.rpm_arch}'].result() if jobs else {'status': 'unknown'},
+                }
+                for p in packages
+            ]
+        }
     if full_inventory:
         records = sorted(result['packages'], key=lambda rpm: rpm.nevra)
         return {
@@ -369,7 +385,7 @@ _summary_lock = Lock()
 def _read_summary(identity):
     with _summary_lock:
         local = _summaries.get(identity)
-    return local or cache.get('summary:' + identity)
+    return local or cache.get('summary:v2:' + identity)
 
 
 def _row_summaries(builds, stream):
@@ -428,7 +444,7 @@ def _remember_summary(identity, images, checks, stream):
         if len(_summaries) >= 256:
             _summaries.pop(next(iter(_summaries)))
         _summaries[identity] = summary
-    _worker.submit(cache.put, 'summary:' + identity, summary)
+    _worker.submit(cache.put, 'summary:v2:' + identity, summary)
 
 
 @app.get('/builds/<identity>')
@@ -573,7 +589,7 @@ def _report(stream, scans, data):
     available = [p for i in images.values() for p in i['platforms'].values() if 'packages' in p]
     rpms = tuple(sorted({f'{rpm.nvr}.{rpm.rpm_arch}' for p in available for rpm in kernels(p['packages'])}))
     preview = request.args.get('view') == 'dtk'
-    key = (preview, stream.configuration_commit, build.id, data['observed'], rpms, int(time() // 900))
+    key = (preview, stream.configuration_commit, build.id, data['observed'], rpms)
     with _lock:
         job = _evidence_jobs.get(key)
         if job is None:
@@ -587,6 +603,11 @@ def _report(stream, scans, data):
                 job = evidence.lookup_job(stream, build, images, rpms, app.config['BUILD_DATA'])
             _evidence_jobs[key] = job
     result, status = _job_response(job)
+    if status != 202:
+        # Share running work across polls, but reselect the DTK on the next visit.
+        with _lock:
+            if _evidence_jobs.get(key) is job:
+                del _evidence_jobs[key]
     if status != 200:
         return result, status
     data.update({k: v for k, v in result.items() if k != 'brew'})

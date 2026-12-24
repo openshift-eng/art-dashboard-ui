@@ -73,3 +73,9 @@
 
 .checks details summary { cursor: pointer; color: var(--accent); }
 #matrix table { min-width: 960px; }
+
+.comparison .rpm-filter {
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 10px;
+}

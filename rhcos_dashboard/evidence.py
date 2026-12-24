@@ -1,6 +1,7 @@
 """Read bounded, public release evidence and the operator's Konflux DTK snapshot."""
 
 import gzip
+import hashlib
 import json
 import logging
 import os
@@ -8,10 +9,11 @@ import re
 import ssl
 import subprocess
 import xmlrpc.client as rpc
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
+from threading import Lock
 from time import sleep, time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -33,8 +35,7 @@ def _digest(ref: str | None) -> str:
     return digest if DIGEST.fullmatch(digest) else ''
 
 
-@lru_cache(maxsize=256)
-def _brew(rpms: tuple[str, ...], interval: int) -> dict:
+def _brew(rpms: tuple[str, ...]) -> dict:
     context = ssl.create_default_context()
     ca = Path('/etc/rhcos/ca.crt')
     if ca.exists():
@@ -57,10 +58,64 @@ def _brew(rpms: tuple[str, ...], interval: int) -> dict:
     return records
 
 
-def brew_records(rpms: tuple[str, ...]) -> dict:
-    if not rpms or len(rpms) > 128:
+_brew_pool = ThreadPoolExecutor(max_workers=4)
+_brew_lock = Lock()
+_brew_jobs: dict[str, tuple[float, Future]] = {}
+
+
+def _resolve_brew(jobs):
+    try:
+        saved = cache.get_many(['brew:' + rpm for rpm in jobs])
+        missing = []
+        for rpm, job in jobs.items():
+            record = saved.get('brew:' + rpm, {})
+            if record.get('status') == 'recorded' and record.get('url'):
+                job.set_result(record)
+            else:
+                missing.append(rpm)
+        if not missing:
+            return
+        records = _brew(tuple(missing))
+        cache.put_many({'brew:' + rpm: rec for rpm, rec in records.items() if rec['status'] == 'recorded'})
+        for rpm in missing:
+            jobs[rpm].set_result(records.get(rpm, {'status': 'unknown'}))
+    except Exception as error:
+        _LOG.warning('Brew lookup unavailable (%s)', type(error).__name__)
+        for job in jobs.values():
+            if not job.done():
+                job.set_result({'status': 'unknown'})
+
+
+def brew_jobs(rpms: tuple[str, ...], retry=False):
+    """Share individual RPM lookups between platform requests and the full report."""
+    if len(rpms) > 128:
         return {}
-    return _brew(rpms, int(time() // 1800))
+    now = time()
+    fresh = {}
+    with _brew_lock:
+        for rpm, (started, job) in list(_brew_jobs.items()):
+            if job.done() and (
+                now - started >= 1800 or (retry and rpm in rpms and job.result()['status'] != 'recorded')
+            ):
+                del _brew_jobs[rpm]
+        for rpm in rpms:
+            if rpm not in _brew_jobs:
+                fresh[rpm] = Future()
+                _brew_jobs[rpm] = (now, fresh[rpm])
+        result = {rpm: _brew_jobs[rpm][1] for rpm in rpms}
+        if len(_brew_jobs) > 4096:
+            for rpm in list(_brew_jobs):
+                if _brew_jobs[rpm][1].done():
+                    del _brew_jobs[rpm]
+                    if len(_brew_jobs) <= 4096:
+                        break
+    if fresh:
+        _brew_pool.submit(_resolve_brew, fresh)
+    return result
+
+
+def brew_records(rpms: tuple[str, ...]) -> dict:
+    return {rpm: job.result() for rpm, job in brew_jobs(rpms).items()}
 
 
 def _nightly_download(url: str) -> bytes:
@@ -84,10 +139,17 @@ def _reason(error):
 
 @lru_cache(maxsize=256)
 def _payload(tag: str) -> dict:
+    key = 'nightly:' + tag
+    pins = (cache.get(key) or {}).get('pins')
+    if isinstance(pins, dict) and pins and all(isinstance(ref, str) and _digest(ref) for ref in pins.values()):
+        return pins
     text = _nightly_download(f'{_ARTIFACTS}/{tag}/release.txt').decode()
     if not re.search(rf'^Name:\s+{re.escape(tag)}$', text, re.M):
         raise ValueError('Unexpected release manifest')
-    return dict(re.findall(r'^\s+((?:rhel-coreos|driver-toolkit)[\w-]*)\s+(\S+@sha256:[a-f0-9]{64})$', text, re.M))
+    pins = dict(re.findall(r'^\s+((?:rhel-coreos|driver-toolkit)[\w-]*)\s+(\S+@sha256:[a-f0-9]{64})$', text, re.M))
+    if pins:
+        cache.put(key, {'pins': pins})
+    return pins
 
 
 @lru_cache(maxsize=128)
@@ -136,6 +198,12 @@ def _releases(checkout: Path | None, commit: str) -> dict:
 
 
 def _assemblies(stream, build, names, refs, checkout):
+    # Only cache matches against a specific build-data revision and platform set.
+    fingerprint = hashlib.sha256(json.dumps(sorted(refs.items())).encode()).hexdigest()
+    key = f'assemblies:{build.id}:{stream.configuration_commit}:{fingerprint}'
+    saved = (cache.get(key) or {}).get('matches')
+    if isinstance(saved, list):
+        return saved
     matches = []
     el = 'el' + build.rhel_version.partition('.')[0]
     for name, entry in _releases(checkout, stream.configuration_commit).items():
@@ -170,6 +238,7 @@ def _assemblies(stream, build, names, refs, checkout):
                 'url': f'https://github.com/openshift-eng/ocp-build-data/blob/{stream.configuration_commit}/releases.yml',
             }
         )
+    cache.put(key, {'matches': matches})
     return matches
 
 

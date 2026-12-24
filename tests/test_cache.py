@@ -1,5 +1,5 @@
 import json
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
 from redis.exceptions import ConnectionError
@@ -17,8 +17,11 @@ PREFIX = 'appdata:layered-rhcos:v1:'
 @pytest.fixture
 def shared(monkeypatch):
     entries = {}
-    client = Mock()
+
+    client = MagicMock()
     client.get.side_effect = entries.get
+    client.mget.side_effect = lambda keys: [entries.get(key) for key in keys]
+    client.pipeline.return_value.__enter__.return_value = client
 
     def save(key, value, *, ex):
         assert ex == 2_592_000
@@ -30,9 +33,11 @@ def shared(monkeypatch):
     monkeypatch.setenv('REDIS_AUTH_TOKEN', 'test-only')
     monkeypatch.setattr(cache.Redis, 'from_url', Mock(return_value=client))
     history._inventory.cache_clear()
+    evidence._brew_jobs.clear()
     evidence._toolkit_nvr.cache_clear()
     yield entries
     history._inventory.cache_clear()
+    evidence._brew_jobs.clear()
     evidence._toolkit_nvr.cache_clear()
 
 
@@ -115,7 +120,90 @@ def test_dtk_cache_is_digest_specific(shared, monkeypatch):
     run = Mock(return_value=json.dumps({'config': {'config': {'Labels': labels}}}))
     monkeypatch.setattr(evidence.subprocess, 'check_output', run)
     assert evidence._toolkit_nvr(ref) == 'driver-toolkit-container-v5.0-1'
+    evidence._brew_jobs.clear()
     evidence._toolkit_nvr.cache_clear()
     assert evidence._toolkit_nvr(ref) == 'driver-toolkit-container-v5.0-1'
     assert list(shared) == [PREFIX + 'dtk:' + ref]
     run.assert_called_once()
+
+
+def test_old_empty_extensions_are_rechecked(shared, monkeypatch):
+    key = f'{PREFIX}inventory:extensions:aarch64:{REF}'
+    shared[key] = b'{"packages":[]}'
+    packages = parse_inventory('extensions', 'aarch64', {'kernel': '6.12-1.el10.aarch64'})
+    extract = AsyncMock(return_value=Inventory('complete', packages, 1))
+    monkeypatch.setattr(history, 'extract_inventory', extract)
+    assert history._inventory('extensions', 'aarch64', REF, 'config').packages == packages
+    assert json.loads(shared[key])['packages'][0]['name'] == 'kernel'
+
+
+def test_nightly_pins_survive_restart(shared, monkeypatch):
+    tag = '5.1.0-0.nightly-2026-12-23-232321'
+    download = Mock(return_value=f'Name: {tag}\n  rhel-coreos {REF}\n'.encode())
+    monkeypatch.setattr(evidence, '_nightly_download', download)
+    for _ in range(2):
+        evidence._payload.cache_clear()
+        assert evidence._payload(tag) == {'rhel-coreos': REF}
+    download.assert_called_once()
+    evidence._payload.cache_clear()
+
+
+def test_confirmed_brew_records_survive_restart(shared, monkeypatch):
+    from io import BytesIO
+    from xmlrpc.client import dumps
+
+    response = BytesIO(dumps(([[{'id': 17, 'build_id': 42}]],), methodresponse=True).encode())
+    fetch = Mock(return_value=response)
+    monkeypatch.setattr(evidence, 'urlopen', fetch)
+    for _ in range(2):
+        evidence._brew_jobs.clear()
+        assert evidence.brew_records(('kernel-1-1.x86_64',))['kernel-1-1.x86_64']['build_id'] == 42
+    fetch.assert_called_once()
+    evidence._brew_jobs.clear()
+
+
+def test_assembly_cache_tracks_revision(shared, monkeypatch, stream):
+    from dataclasses import replace
+
+    from rhcos_dashboard.discovery import Publication
+
+    releases = Mock(return_value={})
+    monkeypatch.setattr(evidence, '_releases', releases)
+    build = Publication('test', '5.0', '9.8', 'today', REPO)
+    for config in (stream, stream, replace(stream, configuration_commit='updated')):
+        assert evidence._assemblies(config, build, {}, {('node', 'aarch64'): REF}, None) == []
+    assert releases.call_count == 2
+
+
+def test_brew_only_queries_missing_nvras(shared, monkeypatch):
+    a, b, c = 'kernel-1-1.aarch64', 'kernel-1-1.x86_64', 'kernel-2-1.x86_64'
+    record = {'status': 'recorded', 'url': 'https://brew.example/1'}
+    lookup = Mock(side_effect=[{a: record, b: {'status': 'draft'}}, {b: {'status': 'not found'}, c: record}])
+    monkeypatch.setattr(evidence, '_brew', lookup)
+    assert evidence.brew_records((a, b))[a] == record
+    evidence._brew_jobs.clear()
+    assert evidence.brew_records((a, b, c))[a] == record
+    lookup.assert_called_with((b, c))
+    assert set(shared) == {PREFIX + 'brew:' + a, PREFIX + 'brew:' + c}
+
+
+def test_overlapping_brew_lookups_reuse_inflight_jobs(shared, monkeypatch):
+    from threading import Event
+
+    release = Event()
+    a, b = 'kernel-1-1.aarch64', 'kernel-1-1.x86_64'
+
+    def lookup(rpms):
+        if a in rpms:
+            assert release.wait(3)
+        return {rpm: {'status': 'recorded', 'url': 'https://brew.example/1'} for rpm in rpms}
+
+    monkeypatch.setattr(evidence, '_brew', lookup)
+    first = evidence.brew_jobs((a,))
+    try:
+        second = evidence.brew_jobs((a, b))
+        assert first[a] is second[a]
+        assert second[b].result(timeout=2)['status'] == 'recorded'
+    finally:
+        release.set()
+    assert first[a].result(timeout=2)['status'] == 'recorded'

@@ -117,7 +117,7 @@ days of successful driver-toolkit records, including only kernel development
 RPMs and selected build metadata. Only compressed results enter the ConfigMap.
 BigQuery credentials remain on the workstation. Repeat the command after
 new DTK builds. The dashboard displays the export time. Allow for ConfigMap
-propagation and up to 15 minutes of cached reports.
+propagation. A new lookup rechecks the latest available DTK snapshot.
 
 ## Build refresh every 30 minutes
 

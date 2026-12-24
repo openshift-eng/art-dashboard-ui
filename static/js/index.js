@@ -40,7 +40,16 @@ function renderKernels(cell, result) {
         code.dataset.nevra = rpm.nevra;
         cell.append(code);
     }
-    linkKernels(row);
+    if (result.kernels.length) {
+        row.lookupBrew = () => {
+            row.lookupBrew = null;
+            loadBrew(cell, row.kernelURL, kernels => {
+                row.brew = kernels;
+                linkKernels(row);
+            });
+        };
+        if (!row.closest('tr').hidden) row.lookupBrew();
+    }
     updateSummary(row.closest('[data-role]'));
 }
 
@@ -53,6 +62,7 @@ async function loadKernels(container, row, ref) {
     cell.dataset.loading = 'Loading kernel RPMs…';
     cell.setAttribute('aria-live', 'polite');
     row.append(cell);
+    row.kernelURL = url;
     await loadMetadata(cell, url, result => renderKernels(cell, result));
     if (!row.dataset.version) {
         row.dataset.version = 'Unavailable';
@@ -72,7 +82,6 @@ function renderPullspecs(container, pullspecs) {
         const row = document.createElement('div');
         row.className = 'pullspec';
         row.dataset.arch = arch;
-        row.brew = container.evidence?.[arch]?.kernels;
         const name = document.createElement('strong');
         name.textContent = arch;
         const code = document.createElement('code');
@@ -174,6 +183,7 @@ function preview(row) {
 }
 
 function openPanel(panel) {
+    for (const row of panel.querySelectorAll('.pullspec')) row.lookupBrew?.();
     loadImage(panel.querySelector('[data-role="node"]'));
     loadImage(panel.querySelector('[data-role="extensions"]'));
     const links = panel.querySelector('[data-report]');
@@ -204,16 +214,6 @@ function openPanel(panel) {
             links.append(element('span', 'DTK comparison unavailable · no snapshot', 'warning'));
         }
         for (const dtk of data.dtks) links.append(dtkDetails(dtk, data.id));
-        for (const [role, image] of Object.entries(data.images)) {
-            for (const [arch, platform] of Object.entries(image.platforms)) {
-                const group = panel.querySelector(`[data-role="${role}"]`);
-                if (group) group.evidence = image.platforms;
-                const row = panel.querySelector(`[data-role="${role}"] [data-arch="${arch}"]`);
-                if (!row) continue;
-                row.brew = platform.kernels;
-                linkKernels(row);
-            }
-        }
     });
 }
 

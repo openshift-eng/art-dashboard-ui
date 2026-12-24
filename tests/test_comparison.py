@@ -150,7 +150,7 @@ def test_brew_requires_explicit_not_found(monkeypatch):
     results = [[None], [{'id': 17, 'build_id': 42}], {'faultString': 'unavailable'}]
     response = BytesIO(dumps((results,), methodresponse=True, allow_none=True).encode())
     monkeypatch.setattr(evidence, 'urlopen', Mock(return_value=response))
-    records = evidence._brew(('a', 'b', 'c'), 123)
+    records = evidence._brew(('a', 'b', 'c'))
     assert records['a'] == {'status': 'not found'}
     assert records['b']['url'].endswith('rpmID=17')
     assert 'c' not in records

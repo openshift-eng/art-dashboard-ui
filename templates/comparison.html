@@ -28,7 +28,16 @@
             </form>
         </div>
         <div id="changes" data-loading="Comparing RPMs…" aria-live="polite"></div>
-        <div id="split" class="checks" data-loading="Checking for kernel splits…" role="status"></div>
+        <div id="split" class="checks" role="status">
+            {% if preview %}
+            <div class="report-links">
+                {% for label in preview.labels %}<span class="warning">{{ label }}</span>
+                {% else %}<span class="success">{{ preview.verdict }}</span>{% endfor %}
+            </div>
+            {% endif %}
+            <div id="report-progress" class="muted"
+                 data-loading="{{ 'Checking DTK compatibility and Brew availability…' if preview else 'Loading kernel inventories and build checks…' }}"></div>
+        </div>
         <div id="matrix" class="packages"></div>
         <div class="toolbar">
             <h2>Node and extensions RPMs</h2>
@@ -42,6 +51,7 @@
             <section>
                 <h3></h3>
                 <code class="pullspec"></code>
+                <input class="rpm-filter" type="search" placeholder="Filter this table by name, version, release or EVR" disabled>
                 <p role="status"></p>
                 <div class="packages" tabindex="0" role="region" hidden>
                     <table>

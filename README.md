@@ -47,8 +47,14 @@ restarts. It does not preserve a permanent registry snapshot.
 The page shows both timestamped manifests and a collapsible section per
 architecture. Each digest has an independent RPM request. Node packages come
 from `/usr/share/openshift/base/meta.json` and extensions from
-`/usr/share/rpm-ostree/extensions.json`. The search field filters both tables.
-An empty extensions manifest and an unavailable inventory are different results.
+`/usr/share/rpm-ostree/extensions.json`. The page-wide filter searches both images across architectures.
+Each table also has its own search field that narrows those results as you type.
+If the extensions manifest is `{}`, the collector reads the repository's
+primary RPM index under `/usr/share/rpm-ostree/extensions/repodata/` from the
+same layer. The collector streams the layer once from Quay and verifies both
+the manifest and layer digests. It retains only the JSON and primary index,
+without unpacking RPM files. A missing or invalid
+index in this case makes the inventory unavailable and the split check partial.
 **Show RPM changes** compares against the previous build of the same RHEL
 version by default when available. Otherwise the newest other build is selected. You can select any other build in that
 OpenShift stream. Differences include additions, removals and EVR changes,
@@ -124,7 +130,7 @@ the same path with GET while pending. An expired observation returns HTTP
 ## Run locally
 
 Install uv, Make, the GitHub CLI (`gh`) with access to the repository, and
-`oc` for RPM extraction. The registry pull configuration defaults to
+`oc` for node RPM extraction and image inspection. The registry pull configuration defaults to
 `~/.docker/config.json`. Run from the project root.
 
 ```sh
@@ -192,17 +198,30 @@ its lifetime. After expiry the next cache miss collects the data again.
 | --- | --- |
 | `v1:manifest:<repository>:<timestamped-tag>` | Manifest list, platform digests and image metadata |
 | `v1:inventory:<role>:<architecture>:<digest-pullspec>` | RPM rows with the original epoch and RPM architecture |
+| `v1:brew:<NVRA>` | Confirmed Brew record for one kernel RPM, including its architecture |
+| `v1:nightly:<tag>` | Published nightly image pins, excluding release phase |
+| `v1:assemblies:<build>:<commit>:<digest-set-hash>` | Assembly matches for that build-data revision |
 | `v1:dtk:<digest-pullspec>` | Driver Toolkit NVR |
 | `v1:tags:<stream>` | Tag history grouped by repository |
 | `v1:floating:<repository>:<tag>` | Last verified manifest digest and timestamped label |
-| `v1:summary:<dashboard-build-id>` | Split verdict and kernel description for link previews |
+| `v1:summary:v2:<dashboard-build-id>` | Split verdict and kernel description for link previews |
 
 The first successful lookup populates the corresponding key. New processes
-and users can reuse it without executing the matching `oc` command. An empty
-extensions inventory is a valid result. Failed extractions are never written.
+and users can reuse it without executing the matching `oc` command. Legacy empty
+inventories are rechecked. Only a verified empty repository is cached as empty. Failed extractions are never written.
 Corrupt entries are replaced after successful collection. If Redis becomes
 unavailable, the worker falls back to the existing collector and bypasses
 Redis for 30 seconds.
+
+Each inventory can request kernel links with `brew=1` on its kernel or packages
+endpoint. The history and comparison pages display links as individual inventories
+finish. Only missing NVRAs are queried in Brew. Draft, missing and unknown
+results are excluded from Redis.
+
+The build page reuses each architecture's inventory across the RPM tables,
+kernel checks and build comparisons. The dashboard selects the DTK again from
+the latest available snapshot on each new lookup. DTK mismatches are excluded
+from Redis summaries. Concurrent polls share the same in-flight lookup.
 
 **Refresh** still discovers new tags. Live floating tag checks, release
 phases and the payload prediction stay outside this shared cache. Published
@@ -253,8 +272,8 @@ Inspection requires a readable registry pull configuration. Omitting
 contains platform labels, immutable references, per-image timings, selected
 architecture inventories and exact kernel NEVRAs. It reports source agreement
 independently from publication agreement and leaves integration evidence unknown.
-Partial and failed inspections exit nonzero. An empty extensions manifest yields
-zero packages. Missing or invalid metadata yields no count.
+Partial and failed inspections exit nonzero. An empty extensions manifest triggers
+the repository fallback. Missing or invalid fallback metadata yields no count.
 
 ## Discover historical publications
 
@@ -309,8 +328,9 @@ come from the final layer descriptor. They do not measure network traffic.
 
 The 5.1 ART-managed extensions image yielded a valid empty object even though
 its last layer was about 826 MB. Keep extraction off the HTTP request path.
-Each RPM extraction has a 120-second timeout. Only timed-out transfers retry,
-with limits of 240 and then 360 seconds. Each attempt uses a fresh directory.
+Node extraction attempts time out after 120, 240 and 360 seconds respectively.
+For extensions those limits apply to stalled reads, with a 12-minute total
+deadline across all attempts. Each attempt uses a fresh directory.
 The browser polls for up to 15 minutes to accommodate these attempts. Use a bounded
 `TMPDIR` for live probes. The collector removes each temporary directory and
 limits metadata reads to 16 MiB. It does not enforce a filesystem quota.

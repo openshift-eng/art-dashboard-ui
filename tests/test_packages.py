@@ -1,8 +1,7 @@
-from pathlib import Path
-
 import pytest
 
-from rhcos_dashboard.inspection import exectools, extract_inventory
+from rhcos_dashboard import inspection
+from rhcos_dashboard.inspection import extract_inventory
 from rhcos_dashboard.packages import kernels, parse_inventory
 
 
@@ -48,7 +47,8 @@ def test_invalid_node_inventory(document):
 @pytest.mark.parametrize(
     'content,state',
     [
-        ('{}', 'complete'),
+        ('{}', 'unsupported metadata'),
+        ('{"kernel":"6.12-1.el10.x86_64"}', 'complete'),
         (None, 'missing metadata'),
         ('[]', 'unsupported metadata'),
         ('{"pkg":"bad"}', 'unsupported metadata'),
@@ -62,29 +62,70 @@ async def test_extraction(monkeypatch, content, state):
     ref = 'quay.io/org/repo@sha256:' + '1' * 64
     directories = []
 
-    async def run(command, check, timeout):
-        source, directory = command[5].split(':')
-        assert command == [
-            'oc',
-            'image',
-            'extract',
-            ref + '[-1]',
-            '--path',
-            f'/usr/share/rpm-ostree/extensions.json:{directory}',
-            '--confirm',
-            '--registry-config=/config path',
-        ]
-        assert not check and timeout == 120 * (len(directories) + 1)
-        directories.append(Path(directory))
+    async def run(repository, digest, config, directory, timeout):
+        assert repository + '@' + digest == ref
+        assert config == '/config path'
+        assert timeout == 120 * (len(directories) + 1)
+        directories.append(directory)
+        if content == 'fail':
+            raise OSError
         if content == 'timeout' or (content == 'recover' and len(directories) < 3):
             raise TimeoutError
         if content is not None:
-            Path(directory, Path(source).name).write_text('{}' if content == 'recover' else content)
-        return int(content == 'fail'), '', 'sensitive'
+            (directory / 'extensions.json').write_text(
+                '{"kernel":"6.12-1.el10.x86_64"}' if content == 'recover' else content
+            )
 
-    monkeypatch.setattr(exectools, 'cmd_gather_async', run)
+    monkeypatch.setattr(inspection, 'extract_extensions', run)
     result = await extract_inventory('extensions', 'x86_64', ref, '/config path')
     assert result.state == state
-    assert result.packages == ([] if state == 'complete' else None)
+    if state == 'complete':
+        assert result.packages[0].name == 'kernel'
+    else:
+        assert result.packages is None
     assert len(directories) == (3 if content in ('timeout', 'recover') else 1)
     assert all(not directory.exists() for directory in directories)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('suffix', ['gz', 'zst'])
+async def test_repo_fallback(monkeypatch, suffix):
+    import gzip
+    from unittest.mock import AsyncMock
+
+    from backports import zstd
+
+    def run(repository, digest, config, directory, timeout):
+        (directory / 'extensions.json').write_text('{}')
+        xml = b"""<metadata xmlns="http://linux.duke.edu/metadata/common" packages="2">
+          <package type="rpm"><name>kernel-core</name><arch>ppc64le</arch>
+            <version epoch="0" ver="6.12.0" rel="211.84.1.el10_2"/></package>
+          <package type="rpm"><name>example</name><arch>noarch</arch>
+            <version epoch="2" ver="1" rel="3"/></package>
+        </metadata>"""
+        compress = gzip.compress if suffix == 'gz' else zstd.compress
+        (directory / 'repodata').mkdir()
+        (directory / 'repodata' / f'abc-primary.xml.{suffix}').write_bytes(compress(xml))
+        return 0, '', ''
+
+    extract = AsyncMock(side_effect=run)
+    monkeypatch.setattr(inspection, 'extract_extensions', extract)
+    result = await extract_inventory('extensions', 'ppc64le', 'quay.io/org/repo@sha256:' + '1' * 64, '/config')
+    extract.assert_awaited_once()
+    assert [p.nevra for p in result.packages] == [
+        'kernel-core-0:6.12.0-211.84.1.el10_2.ppc64le',
+        'example-2:1-3.noarch',
+    ]
+
+
+@pytest.mark.parametrize(
+    'payload', [b'<metadata/>', b'broken', b'<metadata xmlns="http://linux.duke.edu/metadata/common" packages="1"/>']
+)
+def test_incomplete_repo_index_rejected(tmp_path, payload):
+    from rhcos_dashboard.repodata import repository_packages
+
+    repo = tmp_path / 'repodata'
+    repo.mkdir()
+    (repo / 'primary.xml').write_bytes(payload)
+    with pytest.raises(ValueError):
+        repository_packages(tmp_path, 'ppc64le')

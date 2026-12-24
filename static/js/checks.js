@@ -16,10 +16,22 @@ function external(text, url) {
     return link;
 }
 
-function kernelLink(rpm) {
+function loadBrew(container, endpoint, render) {
+    const url = new URL(endpoint);
+    url.searchParams.set('brew', '1');
+    const progress = element('span', '', 'muted');
+    progress.dataset.loading = 'Checking Brew…';
+    container.append(progress);
+    loadMetadata(progress, url, data => {
+        render(data.kernels);
+        progress.remove();
+    });
+}
+
+function kernelLink(rpm, label = rpm.nevra) {
     const status = rpm.brew.status;
     const search = 'https://brewweb.engineering.redhat.com/brew/search?type=rpm&match=glob&terms=' + encodeURIComponent(rpm.nvr + '.*');
-    const item = external(rpm.nevra, rpm.brew.url || search);
+    const item = external(label, rpm.brew.url || search);
     item.title = 'Brew · ' + status;
     if (status !== 'recorded') {
         item.append(element('span', ' · Brew ' + status, status === 'unknown' ? 'muted' : 'warning'));
