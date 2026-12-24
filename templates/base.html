@@ -3,12 +3,17 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Layered RHCOS{% if stream %} · OpenShift {{ stream }}{% endif %}{% endblock %}</title>
+    {% if preview %}
+    <meta property="og:title" content="{{ preview.id }} · {{ preview.verdict }}">
+    <meta property="og:description" content="{{ preview.description }}">
+    {% endif %}
+    <title>{% if preview %}{{ preview.verdict }} · {% endif %}{% block title %}Layered RHCOS{% if stream %} · OpenShift {{ stream }}{% endif %}{% endblock %}</title>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/palette.svg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
     {% block head %}{% endblock %}
 </head>
 <body class="dashboard">
+    {% if preview %}<noscript><strong>{{ preview.id }} · {{ preview.verdict }}</strong> {{ preview.description }}</noscript>{% endif %}
     <header class="app-header">
         <a class="app-brand" href="{{ url_for('index') }}" aria-label="ART Layered RHCOS home">
             <span class="brand-mark" aria-hidden="true"></span>

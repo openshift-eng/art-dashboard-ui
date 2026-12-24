@@ -26,7 +26,7 @@
         <div class="workspace-heading">
             <h1 id="history-title" class="eyebrow">{{ 'Build search' if search_error else 'Build details' if query else 'Build history' }}</h1>
             {% if streams and stream in streams %}
-            <span class="from-art{% if streams[stream].from_art %} enabled{% endif %}">From ART <strong>{{ 'Yes' if streams[stream].from_art else 'No' }}</strong></span>
+            <span title="Whether ART manages RHCOS builds for this group (rhcos.from_art)" class="from-art{% if streams[stream].from_art %} enabled{% endif %}">From ART <strong>{{ 'Yes' if streams[stream].from_art else 'No' }}</strong></span>
             <button id="refresh" type="button" data-url="{{ url_for('refresh', version=stream) }}"{% if loading %} disabled{% endif %}>Refresh</button>
             {% endif %}
         </div>

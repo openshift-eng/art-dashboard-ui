@@ -274,3 +274,9 @@ timestamped publications. All 16 platform digests matched. The x86_64 pins
 use `ocp-v5.0-art-dev` while the observed tags use `ocp-v4.0-art-dev`. Keep
 repository provenance when comparing digests. The #1049-style regression
 changes a commit in memory to simulate a mismatched pair.
+
+For doozer and chai integrations, poll the JSON API above. The dashboard
+stores completed split summaries under `appdata:layered-rhcos:v1:summary:<id>`
+for link previews and non-JavaScript clients. A first visit without a cached
+summary still needs the asynchronous checks. Append `#split` to a comparison
+page to link to kernel checks, or `?compare=<dashboard-build-id>` to open a diff.

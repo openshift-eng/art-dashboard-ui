@@ -493,3 +493,12 @@ def test_dual_rhel_latest_then_older(history, stream):
     for i in range(5):
         assert (f'<code>build-{i}</code>' in first) == (i in (4, 2))
         assert (f'<code>build-{i}</code>' in second) == (i not in (4, 2))
+
+
+def test_cached_build_preview_without_javascript(monkeypatch):
+    identity = '4.22-9.8-202611200836'
+    preview = {'id': identity, 'verdict': '64K / base split · aarch64', 'description': 'kernel-core 687.68.1'}
+    monkeypatch.setattr(app.cache, 'get', lambda key: preview)
+    page = app.app.test_client().get('/builds/' + identity)
+    assert 'property="og:title"' in page.text and preview['description'] in page.text
+    assert '<title>64K / base split · aarch64' in page.text

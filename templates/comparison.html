@@ -11,6 +11,7 @@
              data-packages="{{ url_for('packages', version=stream, publication=identity, format='records') }}">
         <nav class="report-links">
             <a href="{{ url_for('index', stream=stream) }}">← OpenShift {{ stream }} history</a>
+            <a href="#split">Kernel checks</a>
             <a href="{{ url_for('build_report', identity=identity, observed=observed) }}">JSON</a>
             {% if observed %}<a href="{{ url_for('comparison', identity=identity) }}">Latest observation</a>{% endif %}
         </nav>
@@ -27,7 +28,7 @@
             </form>
         </div>
         <div id="changes" data-loading="Comparing RPMs…" aria-live="polite"></div>
-        <div class="checks" data-loading="Checking for kernel splits…" role="status"></div>
+        <div id="split" class="checks" data-loading="Checking for kernel splits…" role="status"></div>
         <div id="matrix" class="packages"></div>
         <div class="toolbar">
             <h2>Node and extensions RPMs</h2>

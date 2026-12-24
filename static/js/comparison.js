@@ -32,7 +32,10 @@ function renderMatrix(data) {
             if (!platform?.kernels?.length) cell.textContent = platform?.kernels ? 'No kernel RPMs' : 'Unavailable';
             for (const rpm of platform?.kernels || []) {
                 const link = kernelLink(rpm);
-                if (base && rpm.evr !== base.evr && !rpm.evr.match(/\.rt[0-9]+\.[0-9]+\.el/)) link.className = 'warning';
+                if (base && rpm.evr !== base.evr && !rpm.evr.match(/\.rt[0-9]+\.[0-9]+\.el/)) {
+                    link.className = 'warning';
+                    link.append(' · Differs from base');
+                }
                 cell.append(link);
             }
         }
@@ -129,13 +132,19 @@ function renderImages(data) {
     loadMetadata(checks, report, result => {
         renderChecks(checks, result);
         renderMatrix(result);
+        if (location.hash === '#split') checks.scrollIntoView();
     });
 }
 
 function renderChanges(result) {
     const title = element('div', '', 'report-links');
     const close = element('button', 'Close', 'copy-button');
-    close.onclick = () => changes.replaceChildren();
+    close.onclick = () => {
+        changes.replaceChildren();
+        const url = new URL(location.href);
+        url.searchParams.delete('compare');
+        history.replaceState(null, '', url);
+    };
     title.append(element('strong', result.changes.length + ' RPM changes since ' + result.compare), close);
     changes.append(title);
     if (result.unavailable.length) changes.append(element('p', 'Skipped · ' + result.unavailable.join(', '), 'warning'));
@@ -154,6 +163,9 @@ compare.addEventListener('submit', async event => {
     event.preventDefault();
     const url = new URL(report);
     url.searchParams.set('compare', baseline.value);
+    const share = new URL(location.href);
+    share.searchParams.set('compare', baseline.value);
+    history.replaceState(null, '', share);
     compare.querySelector('button').disabled = true;
     await loadMetadata(changes, url, renderChanges);
     compare.querySelector('button').disabled = false;
@@ -174,4 +186,13 @@ loadMetadata(baseline, page.dataset.timeline, ({builds}) => {
     }
     baseline.value = (others.find(b => b.time < current.time && b.rhel === current.rhel) || others[0]).id;
     baseline.disabled = compare.querySelector('button').disabled = false;
+    const requested = new URL(location.href).searchParams.get('compare');
+    if (requested) {
+        if (!others.some(build => build.id === requested)) {
+            changes.textContent = 'Comparison build unavailable. Choose another build.';
+            return;
+        }
+        baseline.value = requested;
+        compare.requestSubmit();
+    }
 });

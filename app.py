@@ -9,7 +9,7 @@ from time import monotonic, time
 
 from flask import Flask, abort, redirect, render_template, request, url_for
 
-from rhcos_dashboard import evidence
+from rhcos_dashboard import cache, evidence
 from rhcos_dashboard.comparison import ROLES, analyze, evr, package_diff
 from rhcos_dashboard.config import ARCHES, DIGEST, Catalog, Stream, load_catalog, load_stream
 from rhcos_dashboard.discovery import Scan, discover_repositories, parse_build_id
@@ -300,6 +300,41 @@ def build_data(version: str, publication: str, image: str | None, *, full_invent
     return {key: value for key, value in result.items() if key != 'packages'}
 
 
+@app.context_processor
+def build_preview():
+    identity = (request.view_args or {}).get('identity') or request.args.get('build', '').strip()
+    parsed = parse_build_id(identity)
+    if not parsed or request.args.get('observed'):
+        return {}
+    job = _worker.submit(cache.get, 'summary:' + parsed[1])
+    try:
+        preview = job.result(timeout=0.5)
+    except TimeoutError:
+        job.cancel()
+        return {}
+    return {'preview': preview} if preview else {}
+
+
+def _remember_summary(identity, images, checks):
+    if checks['unavailable']:
+        return
+    issues = [i for i in checks['issues'] if not i['kind'].startswith(('DTK', 'Assembly'))]
+    verdict = ' · '.join(dict.fromkeys(i['kind'] + ' · ' + i['detail'].split(' · ')[0] for i in issues))
+    versions = {}
+    for arch, platform in images['node']['platforms'].items():
+        for rpm in platform.get('packages', []):
+            if rpm.name == 'kernel-core':
+                versions.setdefault(evr(rpm), []).append(arch)
+    summary = {
+        'id': identity,
+        'verdict': verdict or 'No kernel split detected',
+        'description': ' · '.join(
+            [i['detail'] for i in issues] + [f'{", ".join(arches)} · {v}' for v, arches in versions.items()]
+        ),
+    }
+    _worker.submit(cache.put, 'summary:' + identity, summary)
+
+
 @app.get('/builds/<identity>')
 def comparison(identity: str, version: str | None = None):
     parsed = parse_build_id(identity)
@@ -456,6 +491,7 @@ def _report(stream, scans, data):
         return result, status
     data.update({k: v for k, v in result.items() if k != 'brew'})
     data.update(analyze(images, data['arches'], result))
+    _remember_summary(build.id, images, data)
     for platform in available:
         packages = platform.pop('packages')
         platform['count'] = len(packages)
@@ -499,6 +535,7 @@ def build_report(identity: str):
             return {'id': identity, 'compare': other[1], **package_diff(previous['images'], current['images'])}
         if request.args.get('view') == 'splits':
             checks = analyze(current['images'], current['arches'], {'assemblies': [], 'dtks': []})
+            _remember_summary(identity, current['images'], checks)
             return {'id': identity, 'issues': checks['issues'], 'unavailable': checks['unavailable']}
         return _report(stream, scans, current)
 

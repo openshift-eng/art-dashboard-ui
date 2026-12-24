@@ -111,7 +111,10 @@ function reportURL(panel) {
 function showFindings(status, data) {
     if (!status) return;
     status.replaceChildren();
-    const kinds = new Set(data.issues.map(issue => issue.kind));
+    const kinds = new Set(data.issues.map(issue => {
+        const arch = issue.detail.split(' · ')[0];
+        return ['x86_64', 'aarch64', 'ppc64le', 's390x'].includes(arch) ? arch + ' · ' + issue.kind : issue.kind;
+    }));
     if (data.unavailable.length) kinds.add('Partial checks');
     if (kinds.size) {
         for (const kind of kinds) status.append(element('span', kind, 'warning'));
