@@ -69,14 +69,16 @@
                 </table>
             </div>
         </details>
-        <div class="toolbar">
-            <h2>Node and extensions RPMs</h2>
-            <label>Filter both images
-                <input id="filter" type="search" placeholder="Name, version, release or EVR">
-            </label>
-        </div>
-        <div id="image-progress" role="status" data-loading="Resolving image pullspecs…">Resolving image pullspecs…</div>
-        <div id="inventories"></div>
+        <details id="rpm-inventories" class="platform" open>
+            <summary><strong>Node and extensions RPMs</strong></summary>
+            <div class="rpm-content">
+                <label>Filter both images
+                    <input id="filter" type="search" placeholder="Name, version, release or EVR">
+                </label>
+                <div id="image-progress" role="status" data-loading="Resolving image pullspecs…">Resolving image pullspecs…</div>
+                <div id="inventories"></div>
+            </div>
+        </details>
         <template id="inventory">
             <section>
                 <h3></h3>

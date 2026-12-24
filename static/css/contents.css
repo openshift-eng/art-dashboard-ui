@@ -81,7 +81,7 @@ input {
     border-width: 0 2px 2px 0;
     transform: rotate(-45deg);
 }
-.platform[open] summary::before {
+.platform[open] > summary::before {
     transform: rotate(45deg);
 }
 .platform strong {

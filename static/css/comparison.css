@@ -96,3 +96,8 @@
     .build-metadata th { width: 32%; }
     .manifest-value { flex-direction: column; align-items: start; }
 }
+
+#rpm-inventories { margin-top: 16px; }
+.rpm-content { padding: 14px; }
+.rpm-content > label { margin-bottom: 12px; }
+#image-progress:empty { display: none; }
