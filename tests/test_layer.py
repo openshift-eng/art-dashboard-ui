@@ -36,12 +36,15 @@ def _response(data):
 
 
 @pytest.mark.parametrize('compression', ['gzip', 'zstd', 'tar'])
-async def test_single_download(tmp_path, compression):
+@pytest.mark.parametrize(
+    'destination', ['https://cdn01.quay.io/file', 'https://s3.us-east-1.amazonaws.com/quayio-production-s3/file']
+)
+async def test_single_download(tmp_path, compression, destination):
     data = {'gzip': gzip.compress, 'zstd': zstd.compress, 'tar': bytes}[compression](_tar())
     descriptor = dict(
         size=len(data), mediaType='layer.' + compression, digest='sha256:' + hashlib.sha256(data).hexdigest()
     )
-    redirect = MagicMock(status=302, headers={'Location': 'https://cdn01.quay.io/file'})
+    redirect = MagicMock(status=302, headers={'Location': destination})
     client = MagicMock(get=AsyncMock(side_effect=[redirect, _response(data)]))
     await layer._download(client, 'https://quay.io/blob', {'Authorization': 'test'}, descriptor, tmp_path)
     assert client.get.await_count == 2
@@ -60,10 +63,19 @@ async def test_unverified_layer_never_published(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
-async def test_unexpected_redirect(tmp_path):
-    redirect = MagicMock(status=302, headers={'Location': 'https://example.org/blob'})
+@pytest.mark.parametrize(
+    'destination',
+    [
+        'https://example.org/blob',
+        'https://s3.us-east-1.amazonaws.com/another-bucket/file',
+        'https://s3.us-east-1.amazonaws.com/quayio-production-s3-other/file',
+        'http://s3.us-east-1.amazonaws.com/quayio-production-s3/file',
+    ],
+)
+async def test_unexpected_redirect(tmp_path, destination):
+    redirect = MagicMock(status=302, headers={'Location': destination})
     client = MagicMock(get=AsyncMock(return_value=redirect))
-    with pytest.raises(ValueError, match='redirect'):
+    with pytest.raises(OSError, match='redirect'):
         await layer._download(client, 'https://quay.io/blob', {}, {}, tmp_path)
     client.get.assert_awaited_once()
 

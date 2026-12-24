@@ -81,13 +81,18 @@ async def _download(client, url, headers, layer, directory):
     if response.status in (302, 307):
         response.release()
         location = URL(response.headers.get('Location', ''), encoded=True)
+        # Quay may serve in-region clients directly from its production bucket.
+        quay_bucket = location.host == 's3.us-east-1.amazonaws.com' and location.raw_path.startswith(
+            '/quayio-production-s3/'
+        )
+        quay_cdn = re.fullmatch(r'cdn[0-9]*\.quay\.io', location.host or '')
         if (
             location.scheme != 'https'
             or location.user is not None
             or location.port != 443
-            or not re.fullmatch(r'cdn[0-9]*\.quay\.io', location.host or '')
+            or not (quay_bucket or quay_cdn)
         ):
-            raise ValueError('Unexpected Quay redirect')
+            raise OSError('Unexpected Quay redirect')
         # Signed CDN requests must never carry the registry token.
         response = await client.get(location, allow_redirects=False)
     async with response:
