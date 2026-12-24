@@ -478,3 +478,9 @@
     background: var(--warning-soft);
     font-weight: 600;
 }
+
+.dtk-mismatch {
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+    line-height: 1.6;
+}

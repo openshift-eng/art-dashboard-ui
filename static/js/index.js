@@ -137,6 +137,28 @@ function showDtkWarnings(cell, data) {
     }
 }
 
+function dtkDetails(dtk, build) {
+    if (!dtk.unmatched.length || !dtk.kernels.length) {
+        return external((dtk.pinned ? 'DTK · ' : 'DTK candidate · ') + dtk.nvr, dtk.url);
+    }
+    const message = element('div', '', 'dtk-mismatch warning');
+    message.append(dtk.pinned ? 'Pinned DTK build for ' + dtk.target + ' ' : 'Latest DTK build at the time of publication ',
+        external(dtk.nvr, dtk.url));
+    for (const [prefix, label] of [['kernel-devel-', 'kernel'], ['kernel-rt-devel-', 'real-time kernel']]) {
+        const versions = rpms => rpms.filter(rpm => rpm.startsWith(prefix)).map(rpm => rpm.slice(prefix.length));
+        const expected = versions(dtk.unmatched);
+        if (!expected.length) continue;
+        const actual = versions(dtk.kernels);
+        const line = element('div');
+        if (actual.length) line.append('DTK has ' + label + ' ', element('code', actual.join(', ')));
+        else line.append('DTK has no recorded ' + prefix.slice(0, -1) + ' RPM');
+        line.append(', while RHCOS build ', element('code', build), ' has ' + label + ' ',
+            element('code', expected.join(', ')), '.');
+        message.append(line);
+    }
+    return message;
+}
+
 function preview(row) {
     const status = row.querySelector('.split-status');
     const panel = row.nextElementSibling;
@@ -181,12 +203,7 @@ function openPanel(panel) {
         if (data.dtk_configured && !data.dtk_snapshot?.exported) {
             links.append(element('span', 'DTK comparison unavailable · no snapshot', 'warning'));
         }
-        for (const dtk of data.dtks) {
-            if (dtk.unmatched.length && dtk.kernels.length) {
-                links.append(element('span', dtk.target + ' requires ' + dtk.unmatched.join(', '), 'warning'));
-            }
-            links.append(external((dtk.pinned ? 'DTK · ' : 'DTK candidate · ') + dtk.nvr, dtk.url));
-        }
+        for (const dtk of data.dtks) links.append(dtkDetails(dtk, data.id));
         for (const [role, image] of Object.entries(data.images)) {
             for (const [arch, platform] of Object.entries(image.platforms)) {
                 const group = panel.querySelector(`[data-role="${role}"]`);
