@@ -14,10 +14,7 @@
             {% if observed %}<a href="{{ url_for('comparison', identity=identity) }}">Latest observation</a>{% endif %}
         </nav>
         <div class="toolbar">
-            <div>
-                <h1>{{ identity }}</h1>
-                <span id="observation" class="muted"></span>
-            </div>
+            <h1>{{ identity }}</h1>
             <form id="compare" class="report-links">
                 <label>Compare with
                     <select id="baseline" aria-label="Baseline build" disabled><option value="">Loading builds…</option></select>
@@ -25,6 +22,33 @@
                 <button disabled>Show RPM changes</button>
             </form>
         </div>
+        <details class="platform build-metadata" open>
+            <summary><strong>Build identity</strong></summary>
+            <table aria-label="Build identity">
+                <tbody id="source-commits" aria-live="polite">
+                    {% for key, label in [
+                        ('commit', 'Source commit'),
+                        ('base_os_build', 'Base OS build'),
+                        ('base_config_revision', 'Base OS configuration'),
+                        ('node_nvr', 'Node ART NVR'),
+                        ('extensions_nvr', 'Extensions ART NVR')
+                    ] %}
+                    <tr data-field="{{ key }}">
+                        <th scope="row">{{ label }}</th>
+                        <td><span class="muted">Loading…</span></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tbody id="manifests">
+                    {% for role in ('node', 'extensions') %}
+                    <tr id="{{ role }}">
+                        <th scope="row">{{ role|capitalize }} manifest</th>
+                        <td><div class="manifest-value"><code class="muted">Loading multi-arch manifest…</code></div></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </details>
         <div id="changes" data-loading="Comparing RPMs…" aria-live="polite"></div>
         <div id="split" class="checks" role="status">
             {% if preview %}
@@ -36,25 +60,20 @@
             <div id="report-progress" class="muted"
                  data-loading="{{ 'Checking DTK compatibility and Brew availability…' if preview else 'Loading kernel inventories and build checks…' }}">Loading build details…</div>
         </div>
-        <div id="matrix" class="packages">
-            <table>
-                <thead><tr><th>Architecture</th><th>Node kernel</th><th>DTK development RPMs (build-wide)</th><th>Extensions kernels</th><th>Build gap</th></tr></thead>
-                <tbody><tr><td colspan="5" class="muted">Resolving architectures…</td></tr></tbody>
-            </table>
-        </div>
+        <details class="platform" open>
+            <summary><strong>Kernel comparison</strong></summary>
+            <div id="matrix" class="packages">
+                <table>
+                    <thead><tr><th>Architecture</th><th>Node kernel</th><th>Extensions kernels</th><th>Build gap</th></tr></thead>
+                    <tbody><tr><td colspan="4" class="muted">Resolving architectures…</td></tr></tbody>
+                </table>
+            </div>
+        </details>
         <div class="toolbar">
             <h2>Node and extensions RPMs</h2>
             <label>Filter both images
                 <input id="filter" type="search" placeholder="Name, version, release or EVR">
             </label>
-        </div>
-        <div id="manifests" class="pair">
-            {% for role in ('node', 'extensions') %}
-            <section id="{{ role }}">
-                <h3>{{ role|capitalize }} · Multi-arch manifest</h3>
-                <code class="muted">Loading manifest…</code>
-            </section>
-            {% endfor %}
         </div>
         <div id="image-progress" role="status" data-loading="Resolving image pullspecs…">Resolving image pullspecs…</div>
         <div id="inventories"></div>

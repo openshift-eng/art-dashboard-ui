@@ -672,7 +672,13 @@ def test_browser_build_shell_does_not_wait_for_data(monkeypatch):
     page = client.get('/builds/' + identity, headers=headers)
     assert page.status_code == 200
     assert f'<h1>{identity}</h1>' in page.text
-    assert '<th>Node kernel</th>' in page.text and 'Node · Multi-arch manifest' in page.text
+    assert '<th>Node kernel</th>' in page.text
+    assert '<summary><strong>Build identity</strong></summary>' in page.text
+    for label in ('Source commit', 'Base OS build', 'Base OS configuration', 'Node ART NVR', 'Extensions ART NVR'):
+        assert f'<th scope="row">{label}</th>' in page.text
+    for role in ('node', 'extensions'):
+        assert f'<tr id="{role}">' in page.text
+        assert f'<th scope="row">{role.capitalize()} manifest</th>' in page.text
     assert 'Resolving image pullspecs…' in page.text
     assert '<style>' in page.text and '<script defer' in page.text
     url = f'/api/builds/{identity}/summary'

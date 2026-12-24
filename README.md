@@ -41,9 +41,16 @@ metadata and a non-JavaScript summary. Pinned scans skip cached previews.
 
 Open **Compare RPMs** in an expanded row or use the stable URL
 `/builds/4.22-9.8-202611200836` to see both node and extensions RPMs. Links use
-the latest scan by default. **Pin this scan** adds an explicit observation
-time for debugging. A pin expires when the stream is refreshed or the pod
-restarts. It does not preserve a permanent registry snapshot.
+the latest scan by default. Existing links with an explicit `observed` parameter
+work while that scan remains available on the server.
+
+The collapsible **Build identity** table links to the `openshift/os` commit from the
+`io.openshift.build.commit.id` image label. When commits differ, the page
+lists each revision with its image roles and architectures. The node labels
+also supply the base OS build and the configuration repository's reported
+`vcs-ref`. This revision may be unavailable in the public repository.
+For ART-managed images, the component, version and release identify the NVR
+linked to ART Build History alongside both multi-arch manifests in the table.
 
 The page shows both timestamped manifests and a collapsible section per
 architecture. Each digest has an independent RPM request. Node packages come
@@ -195,7 +202,7 @@ its lifetime. After expiry the next cache miss collects the data again.
 
 | Key suffix | Stored data |
 | --- | --- |
-| `v1:manifest:<repository>:<timestamped-tag>` | Manifest list, platform digests and image metadata |
+| `v1:manifest:v2:<repository>:<timestamped-tag>` | Manifest list, platform digests and image metadata |
 | `v1:inventory:<role>:<architecture>:<digest-pullspec>` | RPM rows with the original epoch and RPM architecture |
 | `v1:brew:<NVRA>` | Confirmed Brew record for one kernel RPM, including its architecture |
 | `v1:nightly:<tag>` | Published nightly image pins, excluding release phase |

@@ -597,6 +597,7 @@ def _collect(stream, scans, identity, manifests_only=False, *, observed=None, re
         'id': identity,
         'stream': stream.version,
         'observed': scan.observed_at,
+        'from_art': stream.from_art,
         'rhel': build.rhel_version,
         'arches': arches,
         'images': images,

@@ -87,7 +87,7 @@ def _valid_manifest(data, repository: str) -> bool:
 
 def _pullspecs(repository: str, tag: str, registry_config: str) -> dict:
     # This path only resolves timestamped publications. Floating tags use inspect_image.
-    key = f'manifest:{repository}:{tag}'
+    key = f'manifest:v2:{repository}:{tag}'
     cached = cache.get(key)
     if _valid_manifest(cached, repository):
         return cached

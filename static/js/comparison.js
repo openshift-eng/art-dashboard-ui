@@ -21,21 +21,12 @@ function table(parent, headings) {
 function renderMatrix(data, loading = false) {
     const matrix = document.querySelector('#matrix');
     matrix.replaceChildren();
-    const body = table(matrix, ['Architecture', 'Node kernel', 'DTK development RPMs (build-wide)', 'Extensions kernels', 'Build gap']);
+    const body = table(matrix, ['Architecture', 'Node kernel', 'Extensions kernels', 'Build gap']);
     for (const arch of data.arches) {
         const row = body.insertRow();
         row.insertCell().textContent = arch;
         const base = data.images.node.platforms[arch]?.kernels?.find(rpm => rpm.name === 'kernel-core');
-        for (const [role, image] of Object.entries(data.images)) {
-            if (role === 'extensions') {
-                const overlay = row.insertCell();
-                if (loading) overlay.textContent = 'Checking…';
-                for (const dtk of (data.dtks || []).filter(item => item.arches.includes(arch))) {
-                    overlay.append(element('strong', dtk.target + (dtk.pinned ? ' · pinned' : ' · candidate')));
-                    for (const nvr of dtk.kernels) overlay.append(element('code', nvr));
-                }
-                if (!loading && !overlay.childElementCount) overlay.textContent = 'Unavailable';
-            }
+        for (const image of [data.images.node, data.images.extensions]) {
             const cell = row.insertCell();
             const platform = image.platforms[arch];
             if (loading && platform?.pullspec) {
@@ -147,19 +138,76 @@ function inventory(pair, arch, role, image, observed) {
     });
 }
 
+function renderLabels(images, field, format, key = field) {
+    const values = new Map();
+    const missing = [];
+    for (const [role, image] of Object.entries(images)) {
+        for (const [arch, platform] of Object.entries(image.platforms)) {
+            const label = Object.keys(images).length > 1 ? roles[role] + ' · ' + arch : arch;
+            const value = platform[field];
+            if (typeof value !== 'string' || !value || (field === 'commit' && !/^[a-f0-9]{40}$/i.test(value))) {
+                missing.push(label);
+                continue;
+            }
+            if (!values.has(value)) values.set(value, []);
+            values.get(value).push(label);
+        }
+    }
+    const cell = document.querySelector(`#source-commits [data-field="${key}"] td`);
+    cell.replaceChildren();
+    if (!values.size) {
+        cell.append(element('span', 'Unavailable', 'muted'));
+        return;
+    }
+    if (values.size > 1) cell.append(element('strong', 'Varies by image or architecture', 'warning'));
+    for (const [value, platforms] of values) {
+        const line = element('div');
+        line.append(format(value));
+        if (values.size > 1) line.append(element('span', ' — ' + platforms.join(', '), 'muted'));
+        cell.append(line);
+    }
+    if (missing.length) cell.append(element('div', 'Unavailable for ' + missing.join(', '), 'muted'));
+}
+
+function renderSources({images, from_art, stream}) {
+    renderLabels(images, 'commit', sha => {
+        const link = external('openshift/os@' + sha.slice(0, 12), 'https://github.com/openshift/os/commit/' + sha);
+        link.title = sha;
+        return link;
+    });
+    const node = {node: images.node};
+    renderLabels(node, 'base_os_build', value => element('code', value));
+    renderLabels(node, 'base_config_revision', sha => {
+        const revision = element('span');
+        revision.append(external('coreos/rhel-coreos-config', 'https://github.com/coreos/rhel-coreos-config'),
+            element('code', '@' + sha.slice(0, 12)));
+        revision.title = 'Image vcs-ref · ' + sha;
+        return revision;
+    });
+    for (const role of Object.keys(roles)) {
+        const key = role + '_nvr';
+        const row = document.querySelector(`#source-commits [data-field="${key}"]`);
+        row.hidden = !from_art;
+        if (from_art) renderLabels({[role]: images[role]}, 'art_nvr', nvr => artBuildLink(nvr, stream), key);
+    }
+}
+
+function artBuildLink(nvr, stream) {
+    const url = new URL('https://art-build-history-art-build-history.apps.artc2023.pc3z.p1.openshiftapps.com/search');
+    url.searchParams.set('group', 'openshift-' + stream);
+    url.searchParams.set('nvr', nvr);
+    url.searchParams.set('outcome', 'success');
+    return external(nvr, url.href);
+}
+
 function renderImages(data) {
-    const observed = document.querySelector('#observation');
-    observed.textContent = 'Observed ' + data.observed.slice(0, 19).replace('T', ' ') + ' UTC · ';
-    const pin = element('a', 'Pin this scan');
-    pin.href = '?observed=' + encodeURIComponent(data.observed);
-    pin.title = 'Available while this scan remains cached';
-    observed.append(pin);
+    renderSources(data);
     for (const [role, image] of Object.entries(data.images)) {
-        const card = document.getElementById(role);
-        const code = card.querySelector('code');
+        const value = document.getElementById(role).querySelector('.manifest-value');
+        const code = value.querySelector('code');
         code.textContent = image.manifest || image.error;
         code.classList.remove('muted');
-        if (image.manifest) card.querySelector('h3').append(copyButton(code, 'Copy ' + roles[role] + ' manifest'));
+        if (image.manifest) value.append(copyButton(code, 'Copy ' + roles[role] + ' manifest'));
     }
     renderMatrix(data, true);
     const inventories = document.querySelector('#inventories');

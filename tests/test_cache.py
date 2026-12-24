@@ -54,7 +54,7 @@ def test_new_scan_reads_shared_manifest_without_oc(shared, monkeypatch):
     monkeypatch.setattr(history, 'resolve_pullspecs', resolve)
     first = history.pullspec_job(REPO, TAG, 'first', 'config', False).result(timeout=2)
     assert first['pullspecs']['aarch64'] == REF
-    assert list(shared) == [f'{PREFIX}manifest:{REPO}:{TAG}']
+    assert list(shared) == [f'{PREFIX}manifest:v2:{REPO}:{TAG}']
     assert history.pullspec_job(REPO, TAG, 'later', 'other-config', False).result(timeout=2) == first
     # Reads must not renew the original expiry.
     assert cache._client().set.call_count == 1

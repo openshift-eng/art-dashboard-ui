@@ -162,3 +162,39 @@ def test_three_builds_fit_inventory_queue(monkeypatch):
     finally:
         release.set()
     assert all(job.result(timeout=5) for job in jobs)
+
+
+def test_build_labels_distinguish_base_and_layered_revisions():
+    labels = {
+        'io.openshift.build.commit.id': 'a' * 40,
+        'io.openshift.build.versions': 'machine-os=9.8.20261222-2',
+        'vcs-url': 'https://github.com/coreos/rhel-coreos-config',
+        'vcs-ref': 'b' * 40,
+        'com.redhat.component': 'rhcos-node-image-container',
+        'version': 'v5.1.0',
+        'release': '202612241123.p2.g44645a4.assembly.stream.el9',
+    }
+    metadata = inspection._build_labels(labels, 'node')
+    assert metadata['commit'] == 'a' * 40
+    assert metadata['base_os_build'] == '9.8.20261222-2'
+    assert metadata['base_config_revision'] == 'b' * 40
+    assert metadata['art_nvr'] == 'rhcos-node-image-container-v5.1.0-202612241123.p2.g44645a4.assembly.stream.el9'
+    labels['com.redhat.component'] = 'rhcos-node-extensions-rhel10-container'
+    extensions = inspection._build_labels(labels, 'extensions')
+    assert extensions['art_nvr'].startswith('rhcos-node-extensions-rhel10-container-')
+    assert 'base_os_build' not in extensions and 'base_config_revision' not in extensions
+    labels['com.redhat.component'] = 'ubi9-container'
+    assert 'art_nvr' not in inspection._build_labels(labels, 'extensions')
+
+
+def test_base_version_fallback_and_invalid_source():
+    metadata = inspection._build_labels(
+        {
+            'org.opencontainers.image.version': '10.2.20261217-3',
+            'vcs-url': 'https://github.com/openshift/os',
+            'vcs-ref': 'c' * 40,
+        },
+        'node',
+    )
+    assert metadata['base_os_build'] == '10.2.20261217-3'
+    assert 'base_config_revision' not in metadata

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import tempfile
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -108,9 +109,38 @@ async def _image_records(
     return observed, _reference(repository, parent) if parent else None, platforms
 
 
+def _build_labels(labels: dict, role: str) -> dict:
+    """Separate the layered OS source from the base image's inherited labels."""
+
+    def label(key):
+        value = labels.get(key)
+        return value if isinstance(value, str) and value else None
+
+    result = {'commit': label('io.openshift.build.commit.id'), 'tag': label('coreos.build.manifest-list-tag')}
+    if role == 'node':
+        versions = label('io.openshift.build.versions') or ''
+        machine_os = re.search(r'(?:^|[,\s])machine-os=([^,\s]+)', versions)
+        result['base_os_build'] = machine_os[1] if machine_os else label('org.opencontainers.image.version')
+        if (label('vcs-url') or '').removesuffix('.git') == 'https://github.com/coreos/rhel-coreos-config':
+            revision = label('vcs-ref') or ''
+            if re.fullmatch(r'[0-9a-f]{40}', revision):
+                result['base_config_revision'] = revision
+
+    # Non-ART builds can inherit the component and version of UBI or the base OS.
+    component = label('com.redhat.component') or ''
+    expected = 'rhcos-node-image' if role == 'node' else 'rhcos-node-extensions'
+    version, release = label('version') or '', label('release') or ''
+    if re.fullmatch(expected + r'(?:-rhel[0-9]+)?-container', component) and all(
+        re.fullmatch(r'[a-zA-Z0-9._-]+', value) for value in (version, release)
+    ):
+        result['art_nvr'] = f'{component}-{version}-{release}'
+    return result
+
+
 async def resolve_pullspecs(repository: str, tag: str, registry_config: str) -> tuple[str | None, dict[str, str], dict]:
     """Resolve the manifest list and its children from the same tag lookup."""
-    if not REPOSITORY.fullmatch(repository) or not parse_tag(tag, tag.partition('-')[0]):
+    parsed = parse_tag(tag, tag.partition('-')[0])
+    if not REPOSITORY.fullmatch(repository) or not parsed:
         raise ValueError('Expected a timestamped image tag')
     _, parent, records = await _image_records(repository, tag, registry_config, 60)
     metadata = {}
@@ -120,8 +150,7 @@ async def resolve_pullspecs(repository: str, tag: str, registry_config: str) -> 
         metadata[arch] = {
             'created': config.get('created'),
             'final_layer_bytes': item['layers'][-1].get('size') if item.get('layers') else None,
-            'commit': labels.get('io.openshift.build.commit.id'),
-            'tag': labels.get('coreos.build.manifest-list-tag'),
+            **_build_labels(labels, parsed[3]),
         }
     return parent, {arch: _reference(repository, info['digest']) for arch, info in records.items()}, metadata
 
