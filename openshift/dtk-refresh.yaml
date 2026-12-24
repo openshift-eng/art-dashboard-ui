@@ -1,0 +1,54 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: layered-rhcos-dtk-refresh
+spec:
+  schedule: "15 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 600
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: export
+              image: image-registry.openshift-image-registry.svc:5000/layered-rhcos/layered-rhcos:latest
+              imagePullPolicy: Always
+              command: ["python", "-m", "rhcos_dashboard.sync_dtk"]
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              env:
+                - name: GOOGLE_APPLICATION_CREDENTIALS
+                  value: /etc/bigquery/credentials.json
+                - name: REDIS_SERVER_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: layered-rhcos-redis
+                      key: password
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: "1"
+                  memory: 1Gi
+              volumeMounts:
+                - name: bigquery
+                  mountPath: /etc/bigquery
+                  readOnly: true
+          volumes:
+            - name: bigquery
+              secret:
+                secretName: layered-rhcos-bigquery

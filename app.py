@@ -1,8 +1,7 @@
 """Single-process development server for browsing registry discovery results."""
 
-import asyncio
 import os
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from threading import Lock
 from time import monotonic, time
@@ -10,12 +9,13 @@ from time import monotonic, time
 from flask import Flask, abort, redirect, render_template, request, url_for
 
 from rhcos_dashboard import cache, evidence
-from rhcos_dashboard.comparison import ROLES, analyze, evr, package_diff
+from rhcos_dashboard.comparison import ROLES, analyze, base_evr, compare_dtks, evr, package_diff
 from rhcos_dashboard.config import ARCHES, DIGEST, Catalog, Stream, load_catalog, load_stream
-from rhcos_dashboard.discovery import Scan, discover_repositories, parse_build_id
+from rhcos_dashboard.discovery import Scan, parse_build_id
 from rhcos_dashboard.history import inventory_job, pullspec_job
 from rhcos_dashboard.packages import kernels
 from rhcos_dashboard.registry import DiscoveryError
+from rhcos_dashboard.tag_index import scan_stream
 
 BATCH_SIZE = 3
 app = Flask(__name__)
@@ -66,27 +66,52 @@ def _catalog() -> Future[Catalog]:
         return job
 
 
-def _history(stream: Stream, observed: str | None) -> Future[list[Scan]]:
+# Retain recent observations while another visitor refreshes the same group.
+_previous: dict[str, list[Future]] = {}
+
+
+def _scan_stream(stream, *, full=False):
+    outcome = 'failed'
+    try:
+        scans = scan_stream(stream, app.config['REGISTRY_CONFIG'], full=full)
+        outcome = 'complete' if scans and all(scan.complete for scan in scans) else 'partial'
+        return scans
+    finally:
+        with _metrics_lock:
+            _scan_counts[outcome] += 1
+
+
+def _remember_scan(version, job):
+    if job.done() and not job.exception():
+        _previous[version] = [job, *_previous.get(version, [])[:3]]
+
+
+def _history(stream: Stream, observed: str | None, fresh=False) -> Future[list[Scan]]:
     with _lock:
+        if observed:
+            for previous in _previous.get(stream.version, []):
+                if any(s.observed_at == observed for s in previous.result()):
+                    return previous
         if stream.version in _scans:
             revision, started, job = _scans[stream.version]
             if revision == stream.configuration_commit:
                 refresh = _refreshes.get(stream.version)
                 if refresh and not refresh[1].done():
                     return job
-                if not job.done() or monotonic() - started < (30 if job.exception() else 300):
+                if not job.done() or (not fresh and monotonic() - started < 300):
                     return job
                 # Keep paging through the same scan even after its freshness window.
                 if observed and not job.exception() and any(s.observed_at == observed for s in job.result()):
                     return job
-        job = _worker.submit(asyncio.run, discover_repositories(stream, app.config['REGISTRY_CONFIG']))
+            _remember_scan(stream.version, job)
+        job = _worker.submit(_scan_stream, stream)
         _scans[stream.version] = (stream.configuration_commit, monotonic(), job)
         return job
 
 
 def _refresh_stream(version: str) -> dict:
     stream = load_stream(app.config['BUILD_DATA'], version)
-    scans = asyncio.run(discover_repositories(stream, app.config['REGISTRY_CONFIG']))
+    scans = _scan_stream(stream, full=True)
     # Publish only a successful refresh so the previous rows remain usable on failure.
     completed = Future()
     completed.set_result(scans)
@@ -95,6 +120,8 @@ def _refresh_stream(version: str) -> dict:
             catalog = _catalog_job[1].result()
             if version in catalog.streams:
                 catalog.streams = {**catalog.streams, version: stream}
+        if version in _scans:
+            _remember_scan(version, _scans[version][2])
         _scans[version] = (stream.configuration_commit, monotonic(), completed)
     return {'state': 'complete'}
 
@@ -118,6 +145,17 @@ def refresh(version: str):
     if status == 200:
         result = {**result, 'url': url_for('index', stream=version)}
     return result, status
+
+
+_metrics_lock = Lock()
+_scan_counts = dict(complete=0, partial=0, failed=0)
+
+
+@app.get('/metrics')
+def metrics():
+    with _metrics_lock:
+        lines = [f'rhcos_scans_total{{result="{key}"}} {value}' for key, value in _scan_counts.items()]
+    return app.response_class('# TYPE rhcos_scans_total counter\n' + '\n'.join(lines) + '\n', mimetype='text/plain')
 
 
 @app.get('/healthz')
@@ -170,7 +208,11 @@ def index():
         abort(400)
     stream = streams[version]
     context['sources'] = [source for source in stream.floating_streams if source != version]
-    job = _history(stream, request.args.get('observed') if page > 1 else None)
+    job = _history(
+        stream,
+        request.args.get('observed') if page > 1 else None,
+        fresh=page == 1 and request.headers.get('Sec-Fetch-Mode') == 'navigate',
+    )
     if not job.done():
         return render_template('index.html', **context, loading=f'Looking up OpenShift {version} builds in Quay…'), 202
     try:
@@ -204,6 +246,7 @@ def index():
         'index.html',
         **context,
         builds=builds[start:stop],
+        summaries=_row_summaries(builds[start:stop], stream),
         has_more=stop < len(builds),
         observations={scan.repository: scan.observed_at for scan in scans},
         total=len(builds),
@@ -228,6 +271,10 @@ def _observed_scan(version: str) -> Scan | None:
     # Only allow tags from the exact scan that supplied the rendered row.
     observed = request.args.get('observed')
     with _lock:
+        for previous in _previous.get(version, []):
+            for scan in previous.result():
+                if scan.observed_at == observed:
+                    return scan
         cached = _scans.get(version)
     if not cached or not cached[2].done() or cached[2].exception():
         return None
@@ -306,7 +353,7 @@ def build_preview():
     parsed = parse_build_id(identity)
     if not parsed or request.args.get('observed'):
         return {}
-    job = _worker.submit(cache.get, 'summary:' + parsed[1])
+    job = _worker.submit(_read_summary, parsed[1])
     try:
         preview = job.result(timeout=0.5)
     except TimeoutError:
@@ -315,23 +362,72 @@ def build_preview():
     return {'preview': preview} if preview else {}
 
 
-def _remember_summary(identity, images, checks):
+_summaries = {}
+_summary_lock = Lock()
+
+
+def _read_summary(identity):
+    with _summary_lock:
+        local = _summaries.get(identity)
+    return local or cache.get('summary:' + identity)
+
+
+def _row_summaries(builds, stream):
+    jobs = {_worker.submit(_read_summary, b.id): b for b in builds}
+    done, pending = wait(jobs, timeout=0.5)
+    for job in pending:
+        job.cancel()
+    rows = {}
+    for job in done:
+        build = jobs[job]
+        summary = job.result()
+        manifests = {role: f'{build.repository}:{build.tags[role]}' for role in ROLES if role in build.tags}
+        if (
+            summary
+            and summary.get('manifests') == manifests
+            and summary.get('configured_arches') == list(stream.arches)
+            and summary.get('kernels')
+        ):
+            rows[build.id] = summary
+    return rows
+
+
+def _remember_summary(identity, images, checks, stream):
     if checks['unavailable']:
         return
     issues = [i for i in checks['issues'] if not i['kind'].startswith(('DTK', 'Assembly'))]
     verdict = ' · '.join(dict.fromkeys(i['kind'] + ' · ' + i['detail'].split(' · ')[0] for i in issues))
     versions = {}
     for arch, platform in images['node']['platforms'].items():
-        for rpm in platform.get('packages', []):
-            if rpm.name == 'kernel-core':
-                versions.setdefault(evr(rpm), []).append(arch)
+        packages = platform.get('packages', [])
+        core = [rpm for rpm in packages if rpm.name in ('kernel-core', 'kernel-rt-core', 'kernel-64k-core')]
+        for rpm in core or [rpm for rpm in packages if rpm.name == 'kernel']:
+            arches = versions.setdefault(evr(rpm), [])
+            if arch not in arches:
+                arches.append(arch)
+    labels = list(
+        dict.fromkeys(
+            f'{i["kind"]} · {i["package"]} · {", ".join(i["arches"])}'
+            if i.get('arches')
+            else i['detail'].split(' · ')[0] + ' · ' + i['kind']
+            for i in issues
+        )
+    )
     summary = {
         'id': identity,
+        'configured_arches': list(stream.arches),
+        'manifests': {role: image.get('manifest') for role, image in images.items()},
+        'kernels': {v.split(':', 1)[-1]: arches for v, arches in versions.items()},
+        'labels': labels,
         'verdict': verdict or 'No kernel split detected',
         'description': ' · '.join(
             [i['detail'] for i in issues] + [f'{", ".join(arches)} · {v}' for v, arches in versions.items()]
         ),
     }
+    with _summary_lock:
+        if len(_summaries) >= 256:
+            _summaries.pop(next(iter(_summaries)))
+        _summaries[identity] = summary
     _worker.submit(cache.put, 'summary:' + identity, summary)
 
 
@@ -381,7 +477,7 @@ def _with_history(version, render):
     if not stream:
         return {'error': 'Unknown stream'}, 404
     observed = request.args.get('observed')
-    history = _history(stream, observed)
+    history = _history(stream, observed, fresh=request.args.get('fresh') == '1')
     if response := _pending(history):
         return response
     scans = history.result()
@@ -414,7 +510,7 @@ def timeline(version: str):
     return _with_history(version, _timeline)
 
 
-def _collect(stream, scans, identity, manifests_only=False):
+def _collect(stream, scans, identity, manifests_only=False, *, observed=None, retry=False, roles=ROLES):
     matches = [(s, b) for s in scans for b in s.publications if b.id == identity]
     if not matches:
         if any(not scan.complete for scan in scans):
@@ -423,13 +519,12 @@ def _collect(stream, scans, identity, manifests_only=False):
     if len(matches) > 1:
         return {'error': 'Ambiguous build ID'}, 409
     scan, build = matches[0]
-    if request.args.get('observed', scan.observed_at) != scan.observed_at:
+    if observed and observed != scan.observed_at:
         return {'error': 'Observation mismatch'}, 409
     config = str(app.config['REGISTRY_CONFIG'])
-    retry = request.args.get('retry') == '1'
     images = {}
     pending = False
-    for role in ROLES:
+    for role in roles:
         image = images[role] = {'platforms': {}, 'tag': build.tags.get(role)}
         if not image['tag']:
             image['error'] = 'Missing image'
@@ -477,7 +572,8 @@ def _report(stream, scans, data):
     build = next(b for scan in scans for b in scan.publications if b.id == data['id'])
     available = [p for i in images.values() for p in i['platforms'].values() if 'packages' in p]
     rpms = tuple(sorted({f'{rpm.nvr}.{rpm.rpm_arch}' for p in available for rpm in kernels(p['packages'])}))
-    key = (stream.configuration_commit, build.id, data['observed'], rpms, int(time() // 900))
+    preview = request.args.get('view') == 'dtk'
+    key = (preview, stream.configuration_commit, build.id, data['observed'], rpms, int(time() // 900))
     with _lock:
         job = _evidence_jobs.get(key)
         if job is None:
@@ -485,13 +581,23 @@ def _report(stream, scans, data):
                 return {'error': 'Checks busy'}, 429
             if len(_evidence_jobs) >= 64:
                 del _evidence_jobs[next(k for k, j in _evidence_jobs.items() if j.done())]
-            job = _evidence_jobs[key] = evidence.lookup_job(stream, build, images, rpms, app.config['BUILD_DATA'])
+            if preview:
+                job = _worker.submit(evidence.stream_candidate, stream, build)
+            else:
+                job = evidence.lookup_job(stream, build, images, rpms, app.config['BUILD_DATA'])
+            _evidence_jobs[key] = job
     result, status = _job_response(job)
     if status != 200:
         return result, status
     data.update({k: v for k, v in result.items() if k != 'brew'})
-    data.update(analyze(images, data['arches'], result))
-    _remember_summary(build.id, images, data)
+    if preview or request.args.get('view') == 'evidence':
+        packages = [rpm for platform in available for rpm in kernels(platform['packages'])]
+        data['dtks'] = compare_dtks(packages, result['dtks'])
+        if preview:
+            return {'id': build.id, 'dtks': data['dtks']}
+    else:
+        data.update(analyze(images, data['arches'], result))
+        _remember_summary(build.id, images, data, stream)
     for platform in available:
         packages = platform.pop('packages')
         platform['count'] = len(packages)
@@ -500,6 +606,7 @@ def _report(stream, scans, data):
                 'name': p.name,
                 'nvr': p.nvr,
                 'evr': evr(p),
+                'base_evr': base_evr(evr(p)) if p.name.startswith('kernel-rt') else evr(p),
                 'nevra': p.nevra,
                 'brew': result['brew'].get(f'{p.nvr}.{p.rpm_arch}', {'status': 'unknown'}),
             }
@@ -518,24 +625,29 @@ def build_report(identity: str):
     version, identity = parsed
     compare = request.args.get('compare')
     other = parse_build_id(compare) if compare else None
-    if request.args.get('view') not in (None, 'images', 'splits') or (compare and request.args.get('view')):
+    if request.args.get('view') not in (None, 'images', 'splits', 'evidence', 'dtk') or (
+        compare and request.args.get('view')
+    ):
         return {'error': 'Invalid build view'}, 400
     if compare and (not other or other[0] != version or other[1] == identity):
         return {'error': 'Choose another build from the same stream'}, 400
 
     def render(stream, scans):
         manifests_only = request.args.get('view') == 'images'
-        current, status = _collect(stream, scans, identity, manifests_only)
+        options = dict(observed=request.args.get('observed'), retry=request.args.get('retry') == '1')
+        if request.args.get('view') == 'dtk':
+            options['roles'] = ('node',)
+        current, status = _collect(stream, scans, identity, manifests_only, **options)
         if status != 200 or manifests_only:
             return current, status
         if other:
-            previous, status = _collect(stream, scans, other[1])
+            previous, status = _collect(stream, scans, other[1], **options)
             if status != 200:
                 return previous, status
             return {'id': identity, 'compare': other[1], **package_diff(previous['images'], current['images'])}
         if request.args.get('view') == 'splits':
             checks = analyze(current['images'], current['arches'], {'assemblies': [], 'dtks': []})
-            _remember_summary(identity, current['images'], checks)
+            _remember_summary(identity, current['images'], checks, stream)
             return {'id': identity, 'issues': checks['issues'], 'unavailable': checks['unavailable']}
         return _report(stream, scans, current)
 

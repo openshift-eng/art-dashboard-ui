@@ -170,3 +170,43 @@ def test_nightly_retry_transient_only(monkeypatch):
     except HTTPError as error:
         assert evidence._reason(error) == 'HTTP 404'
     assert fetch.call_count == 3
+
+
+def test_el8_rt_and_s390x_divergence():
+    from rhcos_dashboard.comparison import base_evr
+
+    assert base_evr('0:4.18.0-372.43.1.rt7.200.el8_6') == '0:4.18.0-372.43.1.el8_6'
+    images = _pair(base='372.43.1.el8_6')
+    for arch, release in [('x86_64', '372.43.1.el8_6'), ('s390x', '372.41.1.el8_6')]:
+        for role, image in _pair(arch, release).items():
+            images[role]['platforms'].update(image['platforms'])
+    issues = _issues(images)['issues']
+    assert {issue['package'] for issue in issues} == {'kernel-core', 'kernel-modules'}
+    assert all(issue['arches'] == ['s390x'] and issue['code'] == 'INCONSISTENT_RHCOS_RPMS' for issue in issues)
+
+
+def test_arm_build_202611200836():
+    images = _pair(extra={'kernel-64k-core': '5.14.0-687.69.1.el9_8.aarch64'})
+    images['node']['platforms']['aarch64']['packages'] = parse_inventory(
+        'node', 'aarch64', {'rpmdb.pkglist': [['kernel-core', None, '5.14.0', '687.68.1.el9_8', 'aarch64']]}
+    )
+    result = _issues(images)
+    assert result['issues'][0]['kind'] == '64K / base split'
+    assert 'unknown' in result['payload']
+
+
+def test_scheduled_snapshot_rejects_empty_export(monkeypatch):
+    from datetime import UTC, datetime
+
+    import pytest
+
+    from rhcos_dashboard import sync_dtk
+
+    store = {}
+    monkeypatch.setattr(sync_dtk.cache, 'put', store.__setitem__)
+    monkeypatch.setattr(sync_dtk.cache, 'get', store.get)
+    stamp = datetime(2026, 12, 22, tzinfo=UTC)
+    sync_dtk.publish([dict(nvr='driver-toolkit-v5.0-1', stream='openshift-5.0', exported=stamp, end_time=stamp)])
+    with pytest.raises(ValueError):
+        sync_dtk.publish([])
+    assert store['dtk-snapshot']['builds'][0]['exported'] == '2026-12-22 00:00:00'

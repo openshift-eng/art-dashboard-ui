@@ -137,3 +137,28 @@ def test_distinct_arch_and_role_kernel_records(monkeypatch):
     assert result('extensions', 'aarch64')['kernels'][0]['nevra'] == 'kernel-rt-core-0:6.12.0-3.rt.el10.aarch64'
     empty = result('extensions', 'x86_64')
     assert not empty['kernels'] and empty['package_count'] == 0
+
+
+def test_worker_count(monkeypatch):
+    name = 'RHCOS_RPM_WORKERS'
+    monkeypatch.delenv(name, raising=False)
+    assert history._worker_count(name, 8) == 8
+    monkeypatch.setenv(name, '6')
+    assert history._worker_count(name, 8) == 6
+    for invalid in ('0', '-1', '33', 'abc'):
+        monkeypatch.setenv(name, invalid)
+        with pytest.raises(ValueError, match=name):
+            history._worker_count(name, 8)
+
+
+def test_three_builds_fit_inventory_queue(monkeypatch):
+    from threading import Event
+
+    release = Event()
+    monkeypatch.setattr(history, '_inventory_data', lambda *_: release.wait(5))
+    try:
+        jobs = [history.inventory_job('node', 'x86_64', str(i), '', False) for i in range(24)]
+        assert all(jobs)
+    finally:
+        release.set()
+    assert all(job.result(timeout=5) for job in jobs)

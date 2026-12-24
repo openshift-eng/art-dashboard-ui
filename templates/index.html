@@ -26,7 +26,7 @@
         <div class="workspace-heading">
             <h1 id="history-title" class="eyebrow">{{ 'Build search' if search_error else 'Build details' if query else 'Build history' }}</h1>
             {% if streams and stream in streams %}
-            <span title="Whether ART manages RHCOS builds for this group (rhcos.from_art)" class="from-art{% if streams[stream].from_art %} enabled{% endif %}">From ART <strong>{{ 'Yes' if streams[stream].from_art else 'No' }}</strong></span>
+            <span title="Current supplier of RHCOS builds for this OpenShift group. ART is the Automated Release Team." class="from-art{% if streams[stream].from_art %} enabled{% endif %}">Build source <strong>{{ 'ART' if streams[stream].from_art else 'RHCOS team' }}</strong></span>
             <button id="refresh" type="button" data-url="{{ url_for('refresh', version=stream) }}"{% if loading %} disabled{% endif %}>Refresh</button>
             {% endif %}
         </div>
@@ -55,7 +55,7 @@
             <p>{{ loading }}</p>
         </div>
         {% elif error %}
-        <p role="alert">{{ error }} Retry in 30 seconds.</p>
+        <p role="alert">{{ error }} <a href="{{ request.full_path }}">Retry lookup</a></p>
         {% else %}
         {% if not query %}
         <details id="timeline" data-url="{{ url_for('timeline', version=stream) }}">
@@ -70,16 +70,30 @@
                 {% for build in builds %}
                 {% set panel = 'build-' ~ page ~ '-' ~ loop.index %}
                 {% set seen = observations[build.repository] %}
+                {% set cached = summaries.get(build.id) %}
                 <tr class="build">
                     <td>
                         <button class="toggle" aria-controls="{{ panel }}" aria-expanded="{{ 'true' if query else 'false' }}"><code>{{ build.id }}</code></button>
+                        {% if 'node' in build.tags %}<div class="dtk-status" role="status" data-loading="Checking DTK…"></div>{% endif %}
                         {% if 'extensions' not in build.tags %}<span>Missing extensions</span>
-                        {% elif 'node' in build.tags %}<div class="split-status" role="status" data-loading="Checking for kernel splits…">Expand for checks</div>{% endif %}
+                        {% elif 'node' in build.tags %}<div class="split-status" role="status" data-loading="Checking for kernel splits…" data-complete="{{ 'true' if cached else 'false' }}">
+                            {% if cached %}
+                                {% for label in cached.labels %}<span class="warning">{{ label }}</span>
+                                {% else %}<span class="success">No kernel split detected</span>{% endfor %}
+                            {% else %}Expand for split check{% endif %}
+                        </div>{% endif %}
                     </td>
                     <td data-column="time" data-label="Built (UTC)">{{ build.publication_time[:16].replace('T', ' ') }}</td>
                     <td data-label="RHEL">{{ build.rhel_version }}</td>
                     {% if 'node' in build.tags %}
-                    <td class="kernel" data-label="Kernel" aria-live="polite">Loading kernel…</td>
+                    <td class="kernel"{% if cached %} data-cached="true"{% endif %} data-label="Kernel" aria-live="polite">
+                        {% if cached %}
+                            {% if cached.kernels|length > 1 %}<strong class="warning">Cross-arch split</strong>{% endif %}
+                            {% for version, arches in cached.kernels.items() %}
+                            <code>{% if cached.kernels|length > 1 %}{{ arches|join(', ') }} · {% endif %}{{ version }}</code>
+                            {% endfor %}
+                        {% else %}Loading kernel…{% endif %}
+                    </td>
                     {% else %}
                     <td data-label="Kernel">Missing node</td>
                     {% endif %}
@@ -96,12 +110,6 @@
                         <section>
                             <header>
                                 <h3>{{ role|capitalize }}</h3>
-                                {% if role in build.tags %}
-                                {% set label = (role|capitalize) ~ ' RPMs' %}
-                                <a class="contents-link" target="_blank" rel="noopener"
-                                   href="{{ url_for('comparison', identity=build.id, _anchor=role) }}"
-                                   aria-label="{{ label }} for {{ build.id }} (opens in a new tab)">{{ label }} <span aria-hidden="true">↗</span></a>
-                                {% endif %}
                             </header>
                             {% if role in build.tags %}
                             <code class="tag">{{ build.repository }}:{{ build.tags[role] }}</code>

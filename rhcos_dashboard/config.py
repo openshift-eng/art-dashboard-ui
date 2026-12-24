@@ -1,6 +1,7 @@
 """Discover layered streams from revision-pinned ocp-build-data groups."""
 
 import json
+import logging
 import os
 import re
 import subprocess
@@ -51,6 +52,24 @@ class Stream:
         return tuple(dict.fromkeys(p.tag.split('-', 1)[0] for p in self.payloads))
 
 
+def _dtk_checks(checks, components):
+    if not isinstance(checks, dict):
+        return ()
+    if all(isinstance(value, list) for value in checks.values()):
+        checks = {'rhel-coreos': checks}
+    return tuple(
+        (component, key, tuple(packages))
+        for component, requirements in checks.items()
+        if component in components and isinstance(requirements, dict)
+        for key, packages in requirements.items()
+        if isinstance(key, str)
+        and 'driver-toolkit' in key
+        and isinstance(packages, list)
+        and all(isinstance(name, str) for name in packages)
+        and {'kernel', 'kernel-rt'}.intersection(packages)
+    )
+
+
 def render_group(version: str, commit: str, group: dict) -> Stream:
     variables = group['vars']
     if not _VERSION.fullmatch(version) or version != f'{variables["MAJOR"]}.{variables["MINOR"]}':
@@ -77,16 +96,10 @@ def render_group(version: str, commit: str, group: dict) -> Stream:
         payloads.append(Payload(entry['name'], image, rhel, repository, tag, entry.get('primary', False)))
     if not payloads:
         raise ValueError('Missing RHCOS payload tags')
-    checks = rhcos.get('require_consistency') or {}
-    if 'driver-toolkit' in checks:
-        checks = {'rhel-coreos': checks}
-    dtk_checks = tuple(
-        (name, key, tuple(packages))
-        for name, requirements in checks.items()
-        if isinstance(requirements, dict)
-        for key, packages in requirements.items()
-        if 'driver-toolkit' in key and isinstance(packages, list)
-    )
+    checks = rhcos.get('require_consistency')
+    dtk_checks = _dtk_checks(checks, {p.name for p in payloads})
+    if 'require_consistency' in rhcos and not dtk_checks:
+        logging.getLogger(__name__).warning('OpenShift %s require_consistency has no usable DTK kernel checks', version)
     return Stream(version, commit, arches, rhcos.get('from_art') is True, tuple(payloads), dtk_checks)
 
 

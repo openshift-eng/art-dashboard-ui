@@ -95,3 +95,19 @@ def test_public_group_reads_pinned_revision(monkeypatch, groups):
     fetch.assert_called_once_with(
         f'https://raw.githubusercontent.com/openshift-eng/ocp-build-data/{commit}/group.yml', timeout=15
     )
+
+
+def test_consistency_shapes_and_unrecognized_config(groups, caplog):
+    # openshift-4.19 through 4.23, then the component map used by 5.x.
+    flat = {'driver-toolkit': ['kernel'], 'ose-ovn-kubernetes': ['libreswan']}
+    components = {'rhel-coreos', 'rhel-coreos-10'}
+    expected = (('rhel-coreos', 'driver-toolkit', ('kernel',)),)
+    assert config._dtk_checks(flat, components) == expected
+    nested = {'rhel-coreos': flat, 'rhel-coreos-10': {'driver-toolkit-rhel10': ['kernel']}}
+    assert config._dtk_checks(nested, components) == expected + (
+        ('rhel-coreos-10', 'driver-toolkit-rhel10', ('kernel',)),
+    )
+    group = deepcopy(groups['5.0']['group'])
+    group['rhcos']['require_consistency'] = {'unknown': flat}
+    assert not config.render_group('5.0', 'abc', group).dtk_checks
+    assert '5.0 require_consistency has no usable DTK' in caplog.text

@@ -1,6 +1,7 @@
 FROM layered-rhcos:base
 WORKDIR /app
 COPY app.py ./
+COPY scripts/dtk.sql scripts/
 COPY rhcos_dashboard/ rhcos_dashboard/
 COPY templates/ templates/
 COPY static/ static/

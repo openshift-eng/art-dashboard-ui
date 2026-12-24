@@ -118,3 +118,31 @@ RPMs and selected build metadata. Only compressed results enter the ConfigMap.
 BigQuery credentials remain on the workstation. Repeat the command after
 new DTK builds. The dashboard displays the export time. Allow for ConfigMap
 propagation and up to 15 minutes of cached reports.
+
+## Build refresh every 30 minutes
+
+The rollout applies [openshift/refresh.yaml](openshift/refresh.yaml).
+The CronJob requires the Redis and Quay Secrets. It runs at minutes 00 and 30 of
+each hour with overlapping runs disabled and a 55-minute deadline.
+It uses the application image in a separate pod. To start an extra run:
+
+```sh
+oc -n layered-rhcos create job --from=cronjob/layered-rhcos-refresh "refresh-$(date +%s)"
+```
+
+## Optional scheduled DTK export
+
+[openshift/dtk-refresh.yaml](openshift/dtk-refresh.yaml) runs the SQL export every six hours.
+Apply it separately only if cluster access to BigQuery is authorized. It requires
+the Secret `layered-rhcos-bigquery` with a `credentials.json` key for an identity
+that can run queries in openshift-art and read events.builds, plus the existing
+`layered-rhcos-redis` Secret with key `password`. Only the export job mounts
+the BigQuery credentials. Empty exports fail before replacing the Redis snapshot.
+The dashboard chooses the newer Redis or ConfigMap export and warns after
+24 hours. An explicit `DTK_SNAPSHOT` path overrides both.
+
+## Scan monitoring
+
+Scrape `/metrics` for the process-local Prometheus counter `rhcos_scans_total`
+by result (`complete`, `partial` or `failed`). Counters reset on restart.
+The `/healthz` endpoint checks process availability independently of upstream services.

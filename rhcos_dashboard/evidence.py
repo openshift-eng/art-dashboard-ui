@@ -9,7 +9,7 @@ import ssl
 import subprocess
 import xmlrpc.client as rpc
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
 from time import sleep, time
@@ -179,9 +179,21 @@ def _snapshot(path: Path, modified: int) -> list[dict]:
         return json.load(source)
 
 
-def _dtks(stream, build, component, assemblies, nightly):
-    path = Path(os.getenv('DTK_SNAPSHOT', '/etc/rhcos/dtk.json.gz'))
-    rows = _snapshot(path, path.stat().st_mtime_ns)
+def _snapshot_rows():
+    path = Path(os.getenv('DTK_SNAPSHOT') or os.getenv('DTK_LOCAL_SNAPSHOT', '/etc/rhcos/dtk.json.gz'))
+    if os.getenv('DTK_SNAPSHOT'):
+        return _snapshot(path, path.stat().st_mtime_ns)
+    rows = (cache.get('dtk-snapshot') or {}).get('builds') or []
+    if path.is_file():
+        local = _snapshot(path, path.stat().st_mtime_ns)
+        if local and (not rows or local[0]['exported'] > rows[0]['exported']):
+            return local
+    return rows
+
+
+def _dtks(stream, build, component, assemblies, nightly, rows=None):
+    if rows is None:
+        rows = _snapshot_rows()
     checks = [(key, packages) for name, key, packages in stream.dtk_checks if name == component]
     matches = []
     for key, packages in checks:
@@ -216,6 +228,14 @@ def _dtks(stream, build, component, assemblies, nightly):
                     }
                 )
     return matches
+
+
+def stream_candidate(stream, build):
+    """Preview the stream DTK before assembly and extension checks are requested."""
+    component = next(
+        (p.name for p in stream.payloads if p.image == 'node' and p.rhel_version == build.rhel_version), None
+    )
+    return {'dtks': _dtks(stream, build, component, [], None) if component else []}
 
 
 def lookup(stream: Stream, build: Publication, images: dict, rpms: tuple, checkout: Path | None) -> dict:
@@ -275,7 +295,16 @@ def lookup(stream: Stream, build: Publication, images: dict, rpms: tuple, checko
                 pin = collect('Nightly DTK', _toolkit_nvr, tag['pins'][key])
                 if pin:
                     nightly = {'name': tag['name'], 'dtk': {key: pin}, 'time': None}
-    result['dtks'] = collect('Konflux', _dtks, stream, build, names.get('node'), result['assemblies'], nightly) or []
+    rows = collect('Konflux', _snapshot_rows) or []
+    exported = rows[0].get('exported') if rows else None
+    result['dtk_snapshot'] = {'exported': exported, 'stale': False}
+    if exported:
+        stamp = datetime.fromisoformat(exported).replace(tzinfo=UTC)
+        result['dtk_snapshot']['stale'] = (datetime.now(UTC) - stamp).total_seconds() > 86400
+    result['dtk_configured'] = any(component == names.get('node') for component, _, _ in stream.dtk_checks)
+    result['dtks'] = (
+        collect('Konflux', _dtks, stream, build, names.get('node'), result['assemblies'], nightly, rows) or []
+    )
     result['errors'].sort()
     return result
 

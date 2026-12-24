@@ -8,7 +8,9 @@ async function loadMetadata(cell, endpoint, render, retry = false) {
     const loading = cell.dataset.loading;
     cell.textContent = loading || 'Loading…';
     try {
-        for (let attempt = 0; attempt < 64 && cell.isConnected; attempt++) {
+        // Allow 12 minutes of extraction attempts plus queue and evidence time.
+        const deadline = Date.now() + 15 * 60 * 1000;
+        for (let attempt = 0; Date.now() < deadline && cell.isConnected; attempt++) {
             const response = await fetch(url, {cache: 'no-store', signal: AbortSignal.timeout(15000)});
             const result = await response.json();
             if (response.status === 202 || response.status === 429) {

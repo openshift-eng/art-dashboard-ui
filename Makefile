@@ -3,6 +3,7 @@ PORT ?= 8000
 
 .PHONY: run venv test lint
 
+run: export DTK_LOCAL_SNAPSHOT = $(UV_PROJECT_ENVIRONMENT)/dtk.json.gz
 run: venv
 	"$(UV_PROJECT_ENVIRONMENT)/bin/python" -m flask --app app run --host 127.0.0.1 --port "$(PORT)" --no-reload
 
@@ -30,7 +31,7 @@ build-base: openshift-builds
 
 build-app: openshift-builds
 	@set -eu; archive=$$(mktemp); trap 'rm -f "$$archive"' EXIT; \
-	tar -czf "$$archive" docker/Dockerfile app.py rhcos_dashboard/*.py templates/*.html static/css/*.css static/js/*.js static/images/*.svg; \
+	tar -czf "$$archive" docker/Dockerfile app.py scripts/dtk.sql rhcos_dashboard/*.py templates/*.html static/css/*.css static/js/*.js static/images/*.svg; \
 	$(OC) start-build layered-rhcos --from-archive="$$archive" --wait
 
 .PHONY: deploy publish rollout
@@ -44,6 +45,7 @@ publish: build-app
 rollout:
 	$(OC) apply -f openshift/access.yaml -f openshift/deployment.yaml
 	$(OC) rollout status deployment/layered-rhcos --timeout=5m
+	$(OC) apply -f openshift/refresh.yaml
 	@$(OC) get route rhcos -o jsonpath='https://{.spec.host}{"\n"}'
 
 # Export only DTK kernel metadata. BigQuery credentials stay on the operator's machine.
@@ -55,3 +57,11 @@ sync-dtk:
 	python3 -c 'import json,sys; assert json.load(sys.stdin)[0]["nvr"]' < "$$dir/dtk.json"; \
 	gzip "$$dir/dtk.json"; \
 	$(OC) create configmap layered-rhcos-dtk --from-file="$$dir/dtk.json.gz" --dry-run=client -o yaml | $(OC) apply -f -
+
+.PHONY: local-dtk
+local-dtk: venv
+	@set -eu; tmp=$$(mktemp "$(UV_PROJECT_ENVIRONMENT)/dtk.XXXXXX"); \
+	trap 'rm -f "$$tmp"' EXIT; \
+	$(OC) get configmap layered-rhcos-dtk -o 'jsonpath={.binaryData.dtk\.json\.gz}' | base64 -d > "$$tmp"; \
+	gzip -t "$$tmp"; \
+	mv "$$tmp" "$(UV_PROJECT_ENVIRONMENT)/dtk.json.gz"

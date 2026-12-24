@@ -3,6 +3,7 @@
 function updateSummary(container) {
     if (container.dataset.role !== 'node') return;
     const cell = container.closest('tr').previousElementSibling.querySelector('.kernel');
+    if (cell.dataset.cached) return;
     const rows = [...container.querySelectorAll('.pullspec')];
     if (!rows.length) {
         cell.textContent = 'Node lookup unavailable';
@@ -110,8 +111,10 @@ function reportURL(panel) {
 
 function showFindings(status, data) {
     if (!status) return;
+    status.dataset.complete = String(!data.unavailable.length);
     status.replaceChildren();
     const kinds = new Set(data.issues.map(issue => {
+        if (issue.arches) return issue.kind + ' · ' + issue.package + ' · ' + issue.arches.join(', ');
         const arch = issue.detail.split(' · ')[0];
         return ['x86_64', 'aarch64', 'ppc64le', 's390x'].includes(arch) ? arch + ' · ' + issue.kind : issue.kind;
     }));
@@ -123,38 +126,65 @@ function showFindings(status, data) {
     }
 }
 
+function showDtkWarnings(cell, data) {
+    cell.replaceChildren();
+    for (const dtk of data.dtks) {
+        if (!dtk.unmatched.length || !dtk.kernels.length) continue;
+        const kind = dtk.pinned ? 'DTK mismatch' : 'DTK candidate mismatch';
+        const warning = element('span', kind, 'warning');
+        warning.title = dtk.target + ' requires ' + dtk.unmatched.join(', ');
+        cell.append(warning);
+    }
+}
+
 function preview(row) {
     const status = row.querySelector('.split-status');
     const panel = row.nextElementSibling;
-    if (!status || !panel.hidden) return;
-    const url = reportURL(panel);
-    url.searchParams.set('view', 'images');
-    // Large extension layers can exceed 800 MiB each. Fetch those only on expansion.
-    loadMetadata(status, url, data => {
-        const sizes = Object.values(data.images.extensions.platforms).map(platform => platform.final_layer_bytes);
-        if (!sizes.length || !sizes.every(Number.isSafeInteger) || sizes.reduce((a, b) => a + b, 0) > 16 * 1024 * 1024) {
-            status.textContent = 'Expand for extension checks';
-            return;
-        }
-        url.searchParams.set('view', 'splits');
-        loadMetadata(status, url, result => showFindings(status, result));
-    });
+    if (!panel.hidden) return;
+    const dtk = row.querySelector('.dtk-status');
+    if (dtk) {
+        const url = reportURL(panel);
+        url.searchParams.set('view', 'dtk');
+        loadMetadata(dtk, url, data => showDtkWarnings(dtk, data));
+    }
+    if (status?.dataset.complete === 'true') return;
+    loadImage(panel.querySelector('[data-role="node"]'));
 }
 
 function openPanel(panel) {
+    loadImage(panel.querySelector('[data-role="node"]'));
     loadImage(panel.querySelector('[data-role="extensions"]'));
     const links = panel.querySelector('[data-report]');
     if (links.dataset.started) return;
     links.dataset.started = 'true';
     const status = panel.closest('tr').previousElementSibling.querySelector('.split-status');
-    // Detach any pending preview before starting the full lookup.
-    const summary = status ? status.cloneNode(false) : element('span');
-    if (status) status.replaceWith(summary);
-    else links.append(summary);
-    loadMetadata(summary, reportURL(panel), data => {
-        if (status) showFindings(summary, data);
-        else summary.remove();
+    const url = reportURL(panel);
+    if (status && status.dataset.complete !== 'true') {
+        // Publish the verdict independently of slower DTK and Brew lookups.
+        const splits = new URL(url);
+        splits.searchParams.set('view', 'splits');
+        loadMetadata(status, splits, result => showFindings(status, result));
+    }
+    url.searchParams.set('view', 'evidence');
+    const summary = element('span');
+    summary.dataset.loading = 'Loading DTK and Brew links…';
+    links.append(summary);
+    loadMetadata(summary, url, data => {
+        summary.remove();
+        const preview = panel.closest('tr').previousElementSibling.querySelector('.dtk-status');
+        if (preview) {
+            // A pin found during full lookup supersedes the stream candidate.
+            const final = preview.cloneNode(false);
+            preview.replaceWith(final);
+            showDtkWarnings(final, data);
+        }
+        if (data.dtk_configured && !data.dtk_snapshot?.exported) {
+            links.append(element('span', 'DTK comparison unavailable · no snapshot', 'warning'));
+        }
         for (const dtk of data.dtks) {
+            if (dtk.unmatched.length && dtk.kernels.length) {
+                links.append(element('span', dtk.target + ' requires ' + dtk.unmatched.join(', '), 'warning'));
+            }
             links.append(external((dtk.pinned ? 'DTK · ' : 'DTK candidate · ') + dtk.nvr, dtk.url));
         }
         for (const [role, image] of Object.entries(data.images)) {
@@ -245,7 +275,6 @@ async function loadMore(event) {
         const rows = [...table.querySelectorAll('tbody tr')];
         document.querySelector('tbody').append(...rows);
         for (const row of rows) {
-            loadImage(row.querySelector('[data-role="node"]'));
             if (row.matches('tr.build')) preview(row);
         }
         const more = next.querySelector('#load-more');
@@ -314,14 +343,16 @@ async function start() {
         } catch {
             const main = document.querySelector('main');
             main.removeAttribute('aria-busy');
-            main.querySelector('[role=status]').textContent = 'Unable to load history. Reload to retry.';
+            const status = main.querySelector('.loading');
+            const retry = element('button', 'Retry lookup');
+            retry.onclick = () => location.reload();
+            status.replaceChildren('Build lookup failed or timed out.', retry);
             return;
         }
     }
     document.querySelector('tbody')?.addEventListener('click', toggleBuild);
     document.querySelector('#load-more')?.addEventListener('click', loadMore);
     document.querySelector('#refresh')?.addEventListener('click', refreshGroup);
-    document.querySelectorAll('[data-role="node"]').forEach(loadImage);
     document.querySelectorAll('tr:not([hidden]) > .images').forEach(openPanel);
     document.querySelectorAll('tr.build').forEach(preview);
     document.querySelector('#timeline')?.addEventListener('toggle', event => {

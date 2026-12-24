@@ -158,33 +158,51 @@ async def extract_inventory(
     source = _METADATA[image]
     start = monotonic()
     packages = None
-    with tempfile.TemporaryDirectory(prefix='rhcos-') as directory:
-        command = [
-            'oc',
-            'image',
-            'extract',
-            f'{pullspec}[-1]',
-            '--path',
-            f'{source}:{directory}',
-            '--confirm',
-            f'--registry-config={registry_config}',
-        ]
-        try:
-            rc, _, _ = await exectools.cmd_gather_async(command, check=False, timeout=timeout)
-            path = Path(directory, Path(source).name)
-            if rc:
+    # Each timed-out transfer may leave partial metadata. Retry in a fresh directory.
+    for deadline in (timeout, 2 * timeout, 3 * timeout):
+        with tempfile.TemporaryDirectory(prefix='rhcos-') as directory:
+            command = [
+                'oc',
+                'image',
+                'extract',
+                f'{pullspec}[-1]',
+                '--path',
+                f'{source}:{directory}',
+                '--confirm',
+                f'--registry-config={registry_config}',
+            ]
+            try:
+                rc, _, _ = await exectools.cmd_gather_async(command, check=False, timeout=deadline)
+                path = Path(directory, Path(source).name)
+                if rc:
+                    state = 'extraction failed'
+                elif not path.is_file():
+                    state = 'missing metadata'
+                elif path.is_symlink() or path.stat().st_size > 16 * 1024 * 1024:
+                    state = 'unsupported metadata'
+                else:
+                    packages = parse_inventory(image, arch, json.loads(path.read_bytes()))
+                    state = 'complete'
+            except TimeoutError:
+                continue
+            except OSError:
                 state = 'extraction failed'
-            elif not path.is_file():
-                state = 'missing metadata'
-            elif path.is_symlink() or path.stat().st_size > 16 * 1024 * 1024:
+            except (ValueError, RecursionError):
                 state = 'unsupported metadata'
-            else:
-                packages = parse_inventory(image, arch, json.loads(path.read_bytes()))
-                state = 'complete'
-        except TimeoutError:
-            state = 'timeout'
-        except OSError:
-            state = 'extraction failed'
-        except (ValueError, RecursionError):
-            state = 'unsupported metadata'
+        break
+    else:
+        state = 'timeout'
     return Inventory(state, packages, monotonic() - start)
+
+
+async def floating_tag(payload: Payload, registry_config: str) -> tuple[str, str | None]:
+    """Resolve the current timestamped tag only when every platform agrees."""
+    _, parent, records = await _image_records(payload.repository, payload.tag, registry_config, 60)
+    labels = {_platform(payload, record).labels['coreos.build.manifest-list-tag'] for record in records.values()}
+    if len(labels) != 1:
+        raise ValueError('Inconsistent floating tag labels')
+    tag = labels.pop()
+    parsed = parse_tag(tag, payload.tag.partition('-')[0]) if tag else None
+    if not parsed or parsed[1] != payload.rhel_version or parsed[3] != payload.image:
+        raise ValueError('Unexpected floating tag label')
+    return tag, parent

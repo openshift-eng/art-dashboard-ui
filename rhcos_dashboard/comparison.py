@@ -72,6 +72,35 @@ def _requirements(packages, dtk):
     return sorted(required)
 
 
+def compare_dtks(packages, candidates):
+    dtks = []
+    for dtk in candidates:
+        required = _requirements(packages, dtk)
+        unmatched = [
+            nvr
+            for nvr in required
+            if {rpm for rpm in dtk['kernels'] if rpm.rsplit('-', 2)[0] == nvr.rsplit('-', 2)[0]} != {nvr}
+        ]
+        dtks.append({**dtk, 'required': required, 'unmatched': unmatched})
+    return dtks
+
+
+def base_evr(value: str) -> str:
+    """Compare RT builds using the base release while preserving epoch, version and dist tag."""
+    version, separator, release = value.rpartition('-')
+    parts = release.rsplit('.', 3)
+    if separator and len(parts) == 4:
+        base, rt, revision, dist = parts
+        if (
+            rt.startswith('rt')
+            and rt[2:].isdigit()
+            and revision.isdigit()
+            and re.fullmatch(r'el[0-9]+(?:_[0-9]+)?', dist)
+        ):
+            return f'{version}-{base}.{dist}'
+    return value
+
+
 def analyze(images: dict, arches: list[str], evidence: dict) -> dict:
     issues, missing, packages = [], [], []
     gaps = {}
@@ -120,9 +149,7 @@ def analyze(images: dict, arches: list[str], evidence: dict) -> dict:
                 standard = base.get(name) or base.get('kernel-core') or base.get('kernel')
                 if not standard or not alternate:
                     continue
-                normalized = (
-                    {re.sub(r'\.rt\d+\.\d+(?=\.el)', '', v) for v in alternate} if flavor == 'rt' else alternate
-                )
+                normalized = {base_evr(v) for v in alternate} if flavor == 'rt' else alternate
                 if standard != normalized:
                     mismatches[tuple(sorted(alternate)), tuple(sorted(standard))].append(alt)
             if mismatches:
@@ -141,7 +168,12 @@ def analyze(images: dict, arches: list[str], evidence: dict) -> dict:
     for (role, name), values in versions.items():
         if len({tuple(v) for v in values.values()}) > 1:
             detail = ' · '.join(f'{arch} {", ".join(v)}' for arch, v in values.items())
+            groups = defaultdict(list)
+            for arch, versions_for_arch in values.items():
+                groups[tuple(versions_for_arch)].append(arch)
+            majority = next((group for group in groups.values() if len(group) > len(values) / 2), [])
             flag('Cross-arch split', f'{role} {name} · {detail}', 'INCONSISTENT_RHCOS_RPMS')
+            issues[-1].update(package=name, role=role, arches=[arch for arch in values if arch not in majority])
     for assembly in evidence['assemblies']:
         if not assembly['complete']:
             continue
@@ -158,19 +190,12 @@ def analyze(images: dict, arches: list[str], evidence: dict) -> dict:
                     f'{assembly["name"]} requires {pin} · found {", ".join(sorted(installed))}',
                     _CONFLICT,
                 )
-    dtks = []
-    for dtk in evidence['dtks']:
-        required = _requirements(packages, dtk)
-        unmatched = [
-            nvr
-            for nvr in required
-            if {rpm for rpm in dtk['kernels'] if rpm.rsplit('-', 2)[0] == nvr.rsplit('-', 2)[0]} != {nvr}
-        ]
-        dtks.append({**dtk, 'required': required, 'unmatched': unmatched})
-        if unmatched and dtk['kernels']:
+    dtks = compare_dtks(packages, evidence['dtks'])
+    for dtk in dtks:
+        if dtk['unmatched'] and dtk['kernels']:
             flag(
                 'DTK mismatch' if dtk['pinned'] else 'DTK candidate mismatch',
-                f'{dtk["target"]} requires {", ".join(unmatched)}',
+                f'{dtk["target"]} requires {", ".join(dtk["unmatched"])}',
                 'FAILED_CONSISTENCY_REQUIREMENT' if dtk['pinned'] else None,
             )
     if any(i['permittable'] is False for i in issues):

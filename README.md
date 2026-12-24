@@ -19,7 +19,7 @@ tags in the background. A refresh preserves a build search. In history it return
 If the scan fails, the current rows stay visible. Concurrent refreshes of the
 same group share one scan, with at least five seconds between starts.
 
-The **From ART** badge beside **Build history** shows the group's current
+The **Build source** badge beside **Build history** shows the group's current
 `rhcos.from_art` flag, which may have changed since an older build.
 **Kernel** groups architectures with matching node kernel versions and
 labels them when versions differ. Expand a build to see the full list
@@ -39,8 +39,7 @@ Pinned scans skip cached previews.
 ## Compare a build
 
 Open **Compare RPMs** in an expanded row or use the stable URL
-`/builds/4.22-9.8-202611200836`. Both **Node RPMs** and **Extensions RPMs**
-open the same comparison with the selected manifest highlighted. Links use
+`/builds/4.22-9.8-202611200836` to see both node and extensions RPMs. Links use
 the latest scan by default. **Pin this scan** adds an explicit observation
 time for debugging. A pin expires when the stream is refreshed or the pod
 restarts. It does not preserve a permanent registry snapshot.
@@ -82,7 +81,10 @@ discovered history without triggering extractions for every row.
   successful stream DTK completed by assembly basis time or RHCOS build time
   is labeled a candidate. A candidate mismatch alone cannot predict rejection.
   Follow the DTK NVR to its exact ART Build History record.
-  Konflux reports the build-wide RPM set. To use a snapshot locally, set
+  Konflux reports the build-wide RPM set. With `oc` pointed at artc, run
+  `make local-dtk` to copy the deployed ConfigMap snapshot locally, then
+  restart `make run`. Repeat to refresh the copy. The newer of this copy and
+  Redis is used. To override both, set
   `DTK_SNAPSHOT` to a gzipped JSON export of [scripts/dtk.sql](scripts/dtk.sql).
 - Each kernel links to the exact RPM in Brew when available. **Not found**
   requires an explicit negative response to the NVRA lookup. An outage is
@@ -103,7 +105,9 @@ checks separately. The following paths are relative to the dashboard root.
 | `/api/streams/4.22/builds` | Newest-first timeline and scan completeness |
 | `/api/builds/4.22.9.8.202611200836-0` | Both images, kernels, checks and release evidence |
 | `/api/builds/4.22-9.8-202611200836?view=images` | Image metadata without RPM extraction |
+| `/api/builds/4.22-9.8-202611200836?view=dtk` | Stream DTK candidate compared with node kernels only |
 | `/api/builds/4.22-9.8-202611200836?view=splits` | Local kernel checks without external evidence |
+| `/api/builds/4.22-9.8-202611200836?view=evidence` | DTK, Brew and release evidence without repeating split analysis |
 | `/api/builds/4.22-9.8-202611200836?packages=1` | Report with full inventories |
 | `/api/builds/4.22-9.8-202611200836?compare=4.22-9.8-202611131014` | RPM changes from the comparison build |
 
@@ -145,13 +149,30 @@ It refreshes the branch list every 15 minutes on demand and caches parsed
 groups by commit. When a group uses another stream's floating tags, the page
 links to that stream and keeps the two build histories separate.
 
-Independent history scans run concurrently and are cached for five minutes.
-Each repository uses sequential registry cursors. Displayed rows request node
-kernel metadata for each architecture. Each visible build also checks
-for kernel splits if the final extensions layers total at most 16 MiB.
-Larger or unknown sizes wait until you expand the row. Two background workers
-extract RPMs, with a bounded queue and a cache of 128 successful
-inventories by immutable pullspec. A restart clears these process-local caches.
+Opening a stream checks its configured floating tags in Quay in parallel.
+When a manifest digest matches a previously verified digest, its timestamped
+label can be reused. Changed images require a fresh label lookup. If the
+history already includes every resolved tag, the dashboard skips tag listing.
+Otherwise it lists updates per affected RHEL version with a three-build
+overlap, including intermediate publications and late image partners.
+An absent index, inconsistent labels, or an incomplete incremental lookup
+triggers full discovery. Manual Refresh and the scheduled job always scan the
+full history to reconcile older changes. Polls and API calls can reuse the local
+scan for five minutes. To start a fresh API lookup, send `fresh=1` on the
+first request and omit it when polling. Pagination uses the same observation.
+The [CronJob](openshift/refresh.yaml) queries Quay every 30 minutes and warms
+the latest builds for each configured RHEL version in a separate pod.
+Each repository uses sequential registry cursors. Visible rows render cached node
+kernels and split verdicts immediately. Collapsed rows compare node kernels with the stream DTK candidate without downloading extensions.
+Expanding a build starts the split check and caches its completed verdict
+independently of DTK and Brew lookups. The dashboard runs up to
+eight RPM extractions and four manifest lookups concurrently per process.
+The bounded RPM queue accommodates all 24 inventories for three four-architecture
+builds. The process caches 128 successful inventories by immutable pullspec.
+
+Set `RHCOS_RPM_WORKERS` and `RHCOS_MANIFEST_WORKERS` before startup to tune
+each pool independently (1–32). For example, on a bandwidth-limited machine run
+`RHCOS_RPM_WORKERS=4 RHCOS_MANIFEST_WORKERS=2 make run`.
 
 ### Shared build cache
 
@@ -172,6 +193,8 @@ its lifetime. After expiry the next cache miss collects the data again.
 | `v1:manifest:<repository>:<timestamped-tag>` | Manifest list, platform digests and image metadata |
 | `v1:inventory:<role>:<architecture>:<digest-pullspec>` | RPM rows with the original epoch and RPM architecture |
 | `v1:dtk:<digest-pullspec>` | Driver Toolkit NVR |
+| `v1:tags:<stream>` | Tag history grouped by repository |
+| `v1:floating:<repository>:<tag>` | Last verified manifest digest and timestamped label |
 | `v1:summary:<dashboard-build-id>` | Split verdict and kernel description for link previews |
 
 The first successful lookup populates the corresponding key. New processes
@@ -181,7 +204,7 @@ Corrupt entries are replaced after successful collection. If Redis becomes
 unavailable, the worker falls back to the existing collector and bypasses
 Redis for 30 seconds.
 
-**Refresh** still discovers new tags. Floating tags, new stream scans, release
+**Refresh** still discovers new tags. Live floating tag checks, release
 phases and the payload prediction stay outside this shared cache. Published
 timestamped tags are assumed immutable. A registry retag would require
 invalidating the affected manifest and summary keys and refreshing the stream.
@@ -286,8 +309,9 @@ come from the final layer descriptor. They do not measure network traffic.
 
 The 5.1 ART-managed extensions image yielded a valid empty object even though
 its last layer was about 826 MB. Keep extraction off the HTTP request path.
-The 120-second extraction limit covered this sample with little margin for
-slower transfers. Measure more samples before changing it. Use a bounded
+Each RPM extraction has a 120-second timeout. Only timed-out transfers retry,
+with limits of 240 and then 360 seconds. Each attempt uses a fresh directory.
+The browser polls for up to 15 minutes to accommodate these attempts. Use a bounded
 `TMPDIR` for live probes. The collector removes each temporary directory and
 limits metadata reads to 16 MiB. It does not enforce a filesystem quota.
 

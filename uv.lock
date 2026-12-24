@@ -1560,6 +1560,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "aiohttp" },
     { name = "flask", extra = ["async"] },
+    { name = "google-cloud-bigquery" },
     { name = "gunicorn" },
     { name = "redis" },
     { name = "rh-art-tools" },
@@ -1580,6 +1581,7 @@ test = [
 requires-dist = [
     { name = "aiohttp" },
     { name = "flask", extras = ["async"] },
+    { name = "google-cloud-bigquery" },
     { name = "gunicorn", specifier = ">=23.0.0" },
     { name = "redis", specifier = ">=7.1" },
     { name = "rh-art-tools", git = "https://github.com/openshift-eng/art-tools.git?rev=main" },

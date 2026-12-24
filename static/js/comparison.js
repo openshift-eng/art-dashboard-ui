@@ -21,20 +21,30 @@ function table(parent, headings) {
 function renderMatrix(data) {
     const matrix = document.querySelector('#matrix');
     matrix.replaceChildren();
-    const body = table(matrix, ['Architecture', 'Node kernel', 'Extensions kernels', 'Build gap']);
+    const body = table(matrix, ['Architecture', 'Node kernel', 'DTK development RPMs (build-wide)', 'Extensions kernels', 'Build gap']);
     for (const arch of data.arches) {
         const row = body.insertRow();
         row.insertCell().textContent = arch;
         const base = data.images.node.platforms[arch]?.kernels?.find(rpm => rpm.name === 'kernel-core');
-        for (const image of Object.values(data.images)) {
+        for (const [role, image] of Object.entries(data.images)) {
+            if (role === 'extensions') {
+                const overlay = row.insertCell();
+                for (const dtk of data.dtks.filter(item => item.arches.includes(arch))) {
+                    overlay.append(element('strong', dtk.target + (dtk.pinned ? ' · pinned' : ' · candidate')));
+                    for (const nvr of dtk.kernels) overlay.append(element('code', nvr));
+                }
+                if (!overlay.childElementCount) overlay.textContent = 'Unavailable';
+            }
             const cell = row.insertCell();
             const platform = image.platforms[arch];
             if (!platform?.kernels?.length) cell.textContent = platform?.kernels ? 'No kernel RPMs' : 'Unavailable';
             for (const rpm of platform?.kernels || []) {
                 const link = kernelLink(rpm);
-                if (base && rpm.evr !== base.evr && !rpm.evr.match(/\.rt[0-9]+\.[0-9]+\.el/)) {
+                const cross = data.issues.some(issue => issue.package === rpm.name && issue.arches?.includes(arch)
+                    && data.images[issue.role] === image);
+                if (cross || (base && (rpm.base_evr || rpm.evr) !== base.evr)) {
                     link.className = 'warning';
-                    link.append(' · Differs from base');
+                    link.append(cross ? ' · Cross-arch split' : ' · Differs from base');
                 }
                 cell.append(link);
             }

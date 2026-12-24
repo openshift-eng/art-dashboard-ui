@@ -1,0 +1,65 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: layered-rhcos-refresh
+spec:
+  schedule: "*/30 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 3300
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: refresh
+              image: image-registry.openshift-image-registry.svc:5000/layered-rhcos/layered-rhcos:latest
+              imagePullPolicy: Always
+              command: ["python", "-m", "rhcos_dashboard.warm"]
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+              env:
+                - name: PUBLIC_BUILD_DATA
+                  value: "1"
+                - name: REGISTRY_CONFIG
+                  value: /etc/quay/config.json
+                - name: REDIS_SERVER_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: layered-rhcos-redis
+                      key: password
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  cpu: "2"
+                  memory: 2Gi
+                  ephemeral-storage: 5Gi
+              volumeMounts:
+                - name: registry
+                  mountPath: /etc/quay
+                  readOnly: true
+                - name: temp
+                  mountPath: /tmp
+          volumes:
+            - name: registry
+              secret:
+                secretName: layered-rhcos-pull
+                items:
+                  - key: .dockerconfigjson
+                    path: config.json
+            - name: temp
+              emptyDir:
+                sizeLimit: 4Gi

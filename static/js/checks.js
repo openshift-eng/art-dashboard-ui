@@ -40,6 +40,13 @@ function renderChecks(container, result) {
         header.append(element('span', 'No kernel split detected', 'success'));
     }
     container.append(header);
+    const caveats = element('details', '', 'muted');
+    caveats.append(element('summary', 'How gen-payload impact is estimated'),
+        element('p', 'This estimate checks kernel consistency and explicit assembly pins. Inherited dependencies, applied permits and automatic DTK replacements can change the final decision.'));
+    container.append(caveats);
+    if (result.dtk_snapshot?.stale) {
+        container.append(element('p', 'DTK snapshot is over 24 hours old. Newer builds may be missing.', 'warning'));
+    }
     for (const issue of result.issues) {
         const row = element('div', '', 'finding');
         row.append(element('strong', issue.kind, issue.code ? 'danger' : 'warning'), ' · ', issue.detail);
@@ -65,7 +72,11 @@ function renderChecks(container, result) {
             element('span', 'Konflux snapshot ' + dtk.exported + ' UTC', 'muted'));
         container.append(line);
     }
-    if (!result.dtks.length) container.append(element('p', 'No matching DTK record', 'muted'));
+    if (!result.dtks.length) {
+        const reason = !result.dtk_configured ? 'No DTK kernel check configured for this RHEL version' :
+            !result.dtk_snapshot?.exported ? 'Konflux DTK snapshot unavailable' : 'No matching DTK record in the snapshot';
+        container.append(element('p', reason, 'muted'));
+    }
     const links = element('div', '', 'report-links');
     for (const assembly of result.assemblies) {
         const label = 'Assembly ' + assembly.name + (assembly.complete ? '' : ' · partial pins');

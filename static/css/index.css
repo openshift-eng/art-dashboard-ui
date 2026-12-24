@@ -320,19 +320,6 @@
 .kernel {
     width: 30%;
 }
-.contents-link {
-    display: inline-block;
-    padding: 5px 10px;
-    color: var(--accent);
-    border: 1px solid var(--accent);
-    border-radius: 3px;
-    white-space: nowrap;
-    font-weight: 600;
-}
-.contents-link:hover {
-    background: var(--accent-soft);
-    text-decoration: none;
-}
 .kernel-rpms {
     grid-column: 2 / -1;
     color: var(--muted);
@@ -475,6 +462,7 @@
         grid-row: 2;
     }
 }
+.dtk-status:not(:empty),
 .split-status {
     margin: 5px 0 0 16px;
     display: flex;
@@ -483,6 +471,7 @@
     font-size: 13px;
     color: var(--muted);
 }
+.dtk-status .warning,
 .split-status .warning {
     padding: 1px 6px;
     border-radius: 3px;

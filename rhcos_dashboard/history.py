@@ -1,6 +1,7 @@
 """Bounded background lookups for the local publication table."""
 
 import asyncio
+import os
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import lru_cache
@@ -11,7 +12,20 @@ from .config import ARCHES, DIGEST
 from .inspection import Inventory, extract_inventory, resolve_pullspecs
 from .packages import kernels, parse_rows
 
-_workers = ThreadPoolExecutor(max_workers=2)
+
+def _worker_count(name: str, default: int) -> int:
+    value = os.environ.get(name, str(default))
+    if not value.isdecimal() or not 1 <= int(value) <= 32:
+        raise ValueError(f'{name} must be an integer from 1 to 32')
+    return int(value)
+
+
+_rpm_workers = _worker_count('RHCOS_RPM_WORKERS', 8)
+_manifest_workers = _worker_count('RHCOS_MANIFEST_WORKERS', 4)
+_workers = ThreadPoolExecutor(max_workers=_rpm_workers)
+_manifests = ThreadPoolExecutor(max_workers=_manifest_workers)
+# Admit a page of three four-architecture builds without forcing clients to resubmit.
+_limits = {'inventory': max(24, _rpm_workers), 'tags': max(12, _manifest_workers)}
 _lock = Lock()
 _jobs: dict[tuple[str, ...], Future] = {}
 
@@ -107,12 +121,13 @@ def _submit(key: tuple[str, ...], retry: bool, work: Callable, *args: str) -> Fu
         job = _jobs.get(key)
         if job and not (retry and job.done() and (job.exception() or 'error' in job.result())):
             return job
-        if sum(not pending.done() for pending in _jobs.values()) >= 12:
+        if sum(not pending.done() for k, pending in _jobs.items() if k[0] == key[0]) >= _limits[key[0]]:
             return None
         if len(_jobs) >= 128:
             oldest = next(k for k, existing in _jobs.items() if existing.done())
             del _jobs[oldest]
-        job = _workers.submit(work, *args)
+        pool = _manifests if key[0] == 'tags' else _workers
+        job = pool.submit(work, *args)
         _jobs[key] = job
         return job
 

@@ -70,3 +70,6 @@
     .pair { grid-template-columns: minmax(0, 1fr); }
     .comparison .platform section { padding: 10px; }
 }
+
+.checks details summary { cursor: pointer; color: var(--accent); }
+#matrix table { min-width: 960px; }

@@ -10,6 +10,7 @@ from rhcos_dashboard.discovery import Publication, Scan
 
 @pytest.fixture
 def history(monkeypatch, stream):
+    monkeypatch.setattr(app, '_previous', {})
     catalog = Future()
     catalog.set_result(Catalog({'5.0': stream}, ()))
     monkeypatch.setattr(app, '_catalog_job', (monotonic(), catalog))
@@ -79,12 +80,12 @@ def test_art_header_and_mixed_source(monkeypatch, groups):
     monkeypatch.setattr(app, '_scans', {'5.1': ('abc', monotonic(), job), '5.2': ('def', monotonic(), Future())})
     client = app.app.test_client()
     first = client.get('/?stream=5.1')
-    assert first.text.count('From ART') == 1
-    assert 'From ART <strong>Yes</strong>' in first.text.split('<table')[0]
-    assert '<th>From ART</th>' not in first.text
+    assert first.text.count('Build source') == 1
+    assert 'Build source <strong>ART</strong>' in first.text.split('<table')[0]
+    assert '<th>Build source</th>' not in first.text
     assert '4.20' in first.text and client.get('/?stream=4.20').status_code == 503
     loading = client.get('/')
-    assert loading.status_code == 202 and 'From ART <strong>No</strong>' in loading.text
+    assert loading.status_code == 202 and 'Build source <strong>RHCOS team</strong>' in loading.text
     assert 'OpenShift 5.2 uses floating tags from' in loading.text
 
 
@@ -177,7 +178,7 @@ def test_refresh_rechecks_only_selected_group(history, monkeypatch, stream):
         build = Publication('new-build', '5.0', '9.8', 'today', repo, {'node': 'new-tag'})
         return [Scan(repo, 'new', '5.0-', None, 1, [build], True, 0.1)]
 
-    monkeypatch.setattr(app, 'discover_repositories', discover)
+    monkeypatch.setattr('rhcos_dashboard.tag_index.discover_repositories', discover)
     url = '/api/streams/5.0/refresh'
     assert f'data-url="{url}"' in client.get('/').text
     assert client.post('/api/streams/unknown/refresh').status_code == 404
@@ -195,7 +196,7 @@ def test_refresh_rechecks_only_selected_group(history, monkeypatch, stream):
     assert result.status_code == 200
     html = client.get(result.json['url']).text
     assert 'data-observed="new"' in html and 'new-build' in html
-    assert 'From ART <strong>Yes</strong>' in html
+    assert 'Build source <strong>ART</strong>' in html
     assert app._scans['5.1'][2] is other
     assert client.post(url).status_code == 429
 
@@ -208,7 +209,9 @@ def test_failed_refresh_retains_history(history, monkeypatch, stream):
     job.set_result([Scan(stream.repositories[0], 'old', '5.0-', None, 1, [], True, 0.1)])
     monkeypatch.setattr(app, '_refreshes', {})
     monkeypatch.setattr(app, 'load_stream', lambda checkout, version: stream)
-    monkeypatch.setattr(app, 'discover_repositories', AsyncMock(side_effect=RuntimeError('private details')))
+    monkeypatch.setattr(
+        'rhcos_dashboard.tag_index.discover_repositories', AsyncMock(side_effect=RuntimeError('private details'))
+    )
     url = '/api/streams/5.0/refresh'
     client.post(url)
     wait([app._refreshes['5.0'][1]], timeout=5)
@@ -239,8 +242,8 @@ def test_os_contents_fetches_packages_only_for_observed_node(history, monkeypatc
     base = f'/streams/5.0/builds/{build.id}'
     contents = base + '/contents?observed=today'
     html = client.get('/').text
-    assert 'target="_blank" rel="noopener"' in html and f'href="/builds/{build.id}#node"' in html
-    assert html.count('class="contents-link"') == 1 and 'Node RPMs' in html
+    assert 'target="_blank" rel="noopener"' in html and f'href="/builds/{build.id}"' in html
+    assert 'Node RPMs' not in html
     assert client.get(contents + '&role=unknown').status_code == 400
     assert '/packages?' not in html and 'contents.js' not in html
     assert client.get(base + '/contents?observed=old').status_code == 409
@@ -283,7 +286,7 @@ def test_os_contents_handles_missing_node(history):
     tab = client.get(f'/streams/5.0/builds/{build.id}/contents?observed=today')
     assert 'No node image' in tab.text and 'contents.js' not in tab.text
     html = client.get('/').text
-    assert html.count('class="contents-link"') == 1 and 'Extensions RPMs' in html
+    assert 'Extensions RPMs' not in html and 'Compare RPMs' in html
 
 
 @pytest.mark.parametrize('rpms', [{}, {'libatomic': '1:14.2.1-8.el10.aarch64'}])
@@ -298,8 +301,8 @@ def test_extensions_tab_uses_extensions_manifest_and_inventory(history, monkeypa
     job.set_result([Scan(repo, 'today', '5.0-', None, 1, [build], True, 0.1)])
     base = f'/streams/5.0/builds/{build.id}'
     html = client.get('/').text
-    assert html.count('class="contents-link"') == 2 and '<th>Packages</th>' not in html
-    assert f'/builds/{build.id}#extensions' in html
+    assert 'Node RPMs' not in html and 'Extensions RPMs' not in html and '<th>Packages</th>' not in html
+    assert html.count(f'href="/builds/{build.id}"') == 1
     tab = client.get(base + '/contents?observed=today&role=extensions')
     assert 'Multi-arch manifest' in tab.text and 'Filter extension RPMs' in tab.text
     assert '<code>quay.io/org/repo:extra</code>' in tab.text and 'Extensions RPMs' in tab.text
@@ -418,7 +421,10 @@ def test_report_is_shareable_and_polls_all_platforms(history, monkeypatch):
     lookup = Mock(return_value=Future())
     monkeypatch.setattr(app, 'inventory_job', lookup)
     monkeypatch.setattr(app, '_evidence_jobs', {})
-    source = Mock(return_value=done({'dtks': [], 'assemblies': [], 'nightlies': [], 'brew': {}, 'errors': []}))
+    candidate = dict(
+        arches=['aarch64'], kernels=['kernel-devel-5.14-69.el9'], packages=['kernel'], pinned=False, target='stream'
+    )
+    source = Mock(return_value=done({'dtks': [candidate], 'assemblies': [], 'nightlies': [], 'brew': {}, 'errors': []}))
     monkeypatch.setattr(app.evidence, 'lookup_job', source)
     images = client.get(api + '?view=images').json['images']
     assert images['node']['manifest'] == repo + ':base'
@@ -431,6 +437,13 @@ def test_report_is_shareable_and_polls_all_platforms(history, monkeypatch):
     lookup.return_value.set_result({'packages': packages})
     assert client.get(api + '?view=splits').status_code == 200
     source.assert_not_called()
+    with monkeypatch.context() as patch:
+        analyze = Mock(wraps=app.analyze)
+        patch.setattr(app, 'analyze', analyze)
+        details = client.get(api + '?view=evidence').json
+        assert details['dtks'][0]['unmatched'] == ['kernel-devel-5.14-68.el9']
+        assert details['images']['node']['platforms']['aarch64']['kernels']
+        analyze.assert_not_called()
     result = client.get(api).json
     assert result['id'] == identity
     platform = result['images']['node']['platforms']['aarch64']
@@ -502,3 +515,101 @@ def test_cached_build_preview_without_javascript(monkeypatch):
     page = app.app.test_client().get('/builds/' + identity)
     assert 'property="og:title"' in page.text and preview['description'] in page.text
     assert '<title>64K / base split · aarch64' in page.text
+
+
+def test_navigation_rechecks_quay_and_preserves_previous_page(history, stream, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    client, old = history
+    repo = stream.repositories[0]
+    old.set_result([Scan(repo, 'before', '', None, 1, [], True, 1)])
+    discover = AsyncMock(return_value=[Scan(repo, 'after', '', None, 1, [], True, 1)])
+    monkeypatch.setattr('rhcos_dashboard.tag_index.discover_repositories', discover)
+    client.get('/', headers={'Sec-Fetch-Mode': 'navigate'})
+    app._scans['5.0'][2].result(timeout=3)
+    assert 'data-observed="after"' in client.get('/').text
+    assert app._history(stream, 'before') is old
+    discover.assert_awaited_once()
+
+
+def test_failed_scan_metric(monkeypatch):
+    from unittest.mock import Mock
+
+    import pytest
+
+    monkeypatch.setattr(app, '_scan_counts', dict(failed=0))
+    monkeypatch.setattr(app, 'scan_stream', Mock(side_effect=TimeoutError))
+    with pytest.raises(TimeoutError):
+        app._scan_stream(None)
+    assert b'rhcos_scans_total{result="failed"} 1' in app.app.test_client().get('/metrics').data
+
+
+def test_stream_renders_completed_split_from_memory_and_redis(history, stream, monkeypatch):
+    from rhcos_dashboard.packages import parse_inventory
+
+    client, job = history
+    repo = 'quay.io/org/repo'
+    identity = '5.0-9.8-202612161015'
+    tags = {'node': 'base', 'extensions': 'extra'}
+    build = Publication(identity, '5.0', '9.8', 'today', repo, tags)
+    job.set_result([Scan(repo, 'today', '', None, 1, [build], True, 0.1)])
+    monkeypatch.setattr(app, '_summaries', {})
+    images = {role: {'manifest': f'{repo}:{tag}', 'platforms': {}} for role, tag in tags.items()}
+    for arch in stream.arches:
+        packages = parse_inventory('node', arch, {'rpmdb.pkglist': [['kernel-core', None, '5.14', '68.el9', arch]]})
+        images['node']['platforms'][arch] = {'packages': packages}
+    checks = {'issues': [], 'unavailable': ['aarch64 extensions']}
+    app._remember_summary(identity, images, checks, stream)
+    assert not app._summaries
+    assert 'Expand for split check' in client.get('/?stream=5.0').text
+    checks['unavailable'] = []
+    app._remember_summary(identity, images, checks, stream)
+    for source in ('memory', 'redis'):
+        if source == 'redis':
+            store = {'summary:' + identity: app._summaries.pop(identity)}
+            monkeypatch.setattr(app.cache, 'get', store.get)
+        html = client.get('/?stream=5.0').text
+        assert 'Expand for split check' not in html
+        assert 'No kernel split detected' in html and '5.14-68.el9' in html
+        assert 'data-complete="true"' in html and 'Loading kernel…' not in html
+    tags['extensions'] = 'changed'
+    assert 'data-complete="true"' not in client.get('/?stream=5.0').text
+
+
+def test_collapsed_dtk_uses_only_node(history, monkeypatch):
+    from unittest.mock import Mock
+
+    from rhcos_dashboard.packages import parse_inventory
+
+    client, job = history
+    identity = '5.0-9.8-202612161015'
+    build = Publication(identity, '5.0', '9.8', 'today', 'quay.io/org/repo', {'node': 'base', 'extensions': 'extra'})
+    job.set_result([Scan(build.repository, 'today', '', None, 1, [build], True, 0.1)])
+    manifest = Future()
+    manifest.set_result({'pullspecs': {'x86_64': 'ref'}})
+    manifests = Mock(return_value=manifest)
+    monkeypatch.setattr(app, 'pullspec_job', manifests)
+    inventory = Future()
+    inventory.set_result(
+        {
+            'packages': parse_inventory(
+                'node', 'x86_64', {'rpmdb.pkglist': [['kernel-core', None, '6.12.0', '211.84.1.el10_2', 'x86_64']]}
+            )
+        }
+    )
+    monkeypatch.setattr(app, 'inventory_job', Mock(return_value=inventory))
+    monkeypatch.setattr(app, '_evidence_jobs', {})
+    monkeypatch.setattr(
+        app.evidence,
+        'stream_candidate',
+        lambda *_: {
+            'dtks': [dict(arches=['x86_64'], packages=['kernel'], kernels=['kernel-devel-6.12.0-211.86.1.el10_2'])]
+        },
+    )
+    api = f'/api/builds/{identity}?view=dtk'
+    result = client.get(api)
+    if result.status_code == 202:
+        next(iter(app._evidence_jobs.values())).result(timeout=2)
+        result = client.get(api)
+    assert result.json['dtks'][0]['unmatched'] == ['kernel-devel-6.12.0-211.84.1.el10_2']
+    assert all(call.args[1] == 'base' for call in manifests.call_args_list)

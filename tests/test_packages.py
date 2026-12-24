@@ -55,6 +55,7 @@ def test_invalid_node_inventory(document):
         ('{', 'unsupported metadata'),
         ('fail', 'extraction failed'),
         ('timeout', 'timeout'),
+        ('recover', 'complete'),
     ],
 )
 async def test_extraction(monkeypatch, content, state):
@@ -73,16 +74,17 @@ async def test_extraction(monkeypatch, content, state):
             '--confirm',
             '--registry-config=/config path',
         ]
-        assert not check and timeout == 120
+        assert not check and timeout == 120 * (len(directories) + 1)
         directories.append(Path(directory))
-        if content == 'timeout':
+        if content == 'timeout' or (content == 'recover' and len(directories) < 3):
             raise TimeoutError
         if content is not None:
-            Path(directory, Path(source).name).write_text(content)
+            Path(directory, Path(source).name).write_text('{}' if content == 'recover' else content)
         return int(content == 'fail'), '', 'sensitive'
 
     monkeypatch.setattr(exectools, 'cmd_gather_async', run)
     result = await extract_inventory('extensions', 'x86_64', ref, '/config path')
     assert result.state == state
     assert result.packages == ([] if state == 'complete' else None)
-    assert not directories[0].exists()
+    assert len(directories) == (3 if content in ('timeout', 'recover') else 1)
+    assert all(not directory.exists() for directory in directories)

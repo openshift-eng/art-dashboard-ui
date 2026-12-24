@@ -5,6 +5,7 @@ requires-python = ">=3.11"
 dependencies = [
     "aiohttp",
     "flask[async]",
+    "google-cloud-bigquery",
     "gunicorn>=23.0.0",
     "redis>=7.1",
     "rh-art-tools @ git+https://github.com/openshift-eng/art-tools.git@main",
