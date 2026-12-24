@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Layered RHCOS{% if stream %} · OpenShift {{ stream }}{% endif %}{% endblock %}</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/palette.svg') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
+    {% block head %}{% endblock %}
+</head>
+<body class="dashboard">
+    <header class="app-header">
+        <a class="app-brand" href="{{ url_for('index') }}" aria-label="ART Layered RHCOS home">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span class="brand-name">ART <span>/ Layered RHCOS</span></span>
+        </a>
+        <form class="build-search" role="search" action="{{ url_for('index') }}" method="get">
+            <input type="search" name="build" aria-label="Build ID" placeholder="Search by build ID"
+                   value="{{ request.args.get('build', '').strip() }}" maxlength="64" required>
+            <button type="submit">Search</button>
+        </form>
+    </header>
+    <main class="main-container"{% if loading %} aria-busy="true"{% endif %}>
+        {% block content %}{% endblock %}
+    </main>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% set heading = (role|capitalize) ~ ' RPMs' %}
+{% block title %}{{ heading }} · {{ publication }} · Layered RHCOS{% endblock %}
+{% block head %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/contents.css') }}">
+{% endblock %}
+
+{% block content %}
+    <section class="results-container" aria-labelledby="contents-title">
+        <a href="{{ url_for('index', stream=stream) }}">← OpenShift {{ stream }} build history</a>
+        <div class="toolbar">
+            <div>
+                <h1 id="contents-title">{{ heading }}</h1>
+                <code>{{ publication }}</code>
+            </div>
+            {% if not error %}
+            <label>Filter {{ 'installed' if role == 'node' else 'extension' }} RPMs
+                <input id="filter" type="search" placeholder="Name, version, release or EVR">
+            </label>
+            {% endif %}
+        </div>
+        {% if error %}
+        <p role="alert">{{ error }}</p>
+        {% else %}
+        <div id="manifest">
+            <strong>Multi-arch manifest</strong>
+            <code>{{ manifest }}</code>
+        </div>
+        <div id="inventories" data-role="{{ role }}"
+             data-pullspecs="{{ url_for('build_data', version=stream, publication=publication, observed=observed, image=role) }}"
+             data-packages="{{ url_for('packages', version=stream, publication=publication, observed=observed, format='records', role=role) }}">
+            Loading {{ role }} images…
+        </div>
+        <template id="platform">
+            <details class="platform">
+                <summary>
+                    <strong></strong>
+                    <span role="status"></span>
+                </summary>
+                <code class="pullspec"></code>
+                <div class="packages" tabindex="0" role="region" hidden>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col">Name</th>
+                                <th scope="col">Epoch</th>
+                                <th scope="col">Version</th>
+                                <th scope="col">Release</th>
+                                <th scope="col">EVR</th>
+                            </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                    <p hidden>No matching RPMs</p>
+                </div>
+            </details>
+        </template>
+        {% endif %}
+    </section>
+{% endblock %}
+
+{% block scripts %}
+    {% if not error %}
+    <script src="{{ url_for('static', filename='js/metadata.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/contents.js') }}"></script>
+    {% endif %}
+{% endblock %}

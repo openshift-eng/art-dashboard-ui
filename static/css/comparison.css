@@ -1,0 +1,72 @@
+.pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+.pair > section { min-width: 0; }
+.report-links, .evidence, #timeline p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    margin: 8px 0;
+}
+.report-links { font-weight: 500; }
+.checks:not(:empty), #timeline, #manifests section, #changes:not(:empty) {
+    padding: 12px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    margin-bottom: 16px;
+    overflow-wrap: anywhere;
+}
+#timeline summary { cursor: pointer; color: var(--accent); }
+#timeline > div { max-height: 35vh; overflow: auto; }
+#timeline p { border-left: 2px solid var(--border-control); padding-left: 12px; color: var(--muted); }
+#timeline a { font-family: var(--mono); }
+.checks .badge {
+    background: var(--surface-raised);
+    border: 1px solid var(--border-control);
+    border-radius: 4px;
+    padding: 3px 8px;
+}
+.checks .finding {
+    padding: 8px 12px;
+    margin: 8px 0;
+    background: var(--canvas);
+    border-left: 3px solid var(--warning);
+}
+.checks .finding:has(.danger) { border-color: var(--danger); }
+.evidence { padding: 10px 0; border-block: 1px solid var(--border); }
+.muted { color: var(--muted); }
+.warning { color: var(--warning); }
+.danger { color: var(--danger); }
+.success { color: var(--success); }
+.comparison h2 { font-size: 18px; }
+.comparison h3 { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; gap: 8px; font-size: 15px; }
+.comparison select {
+    background: var(--surface);
+    padding: 8px;
+    border: 1px solid var(--border-control);
+    border-radius: 3px;
+    font-family: var(--mono);
+    min-width: 0;
+}
+#compare { align-items: end; max-width: 100%; }
+#compare label { width: auto; max-width: 100%; }
+.comparison .platform section { padding: 14px; }
+.comparison .pullspec { padding: 0 0 10px; }
+.comparison .platform [role=status] { padding: 8px 0; }
+.comparison .platform summary span { margin-left: auto; }
+.comparison .platform th, .comparison .platform td { padding: 6px; }
+.comparison .platform table { min-width: 570px; }
+#manifests :target { border-color: var(--accent); }
+#matrix { max-height: 48vh; }
+#matrix td { vertical-align: top; }
+#matrix td:first-child, #matrix td:last-child { width: 11%; }
+#matrix td > * { display: block; }
+#changes td:first-child { width: auto; }
+@media (max-width: 1000px) {
+    .pair { grid-template-columns: minmax(0, 1fr); }
+    .comparison .platform section { padding: 10px; }
+}

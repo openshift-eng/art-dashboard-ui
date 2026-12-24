@@ -1,0 +1,118 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: layered-rhcos
+  labels:
+    app: layered-rhcos
+  annotations:
+    image.openshift.io/triggers: '[{"from":{"kind":"ImageStreamTag","name":"layered-rhcos:latest"},"fieldPath":"spec.template.spec.containers[?(@.name==\"dashboard\")].image"}]'
+spec:
+  # Keep each browser's scan and metadata requests on the same in-memory cache.
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app: layered-rhcos
+      component: web
+  template:
+    metadata:
+      labels:
+        app: layered-rhcos
+        component: web
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dashboard
+          image: image-registry.openshift-image-registry.svc:5000/layered-rhcos/layered-rhcos:latest
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+          env:
+            - name: PUBLIC_HOST
+              value: layered-rhcos.apps.artc2023.pc3z.p1.openshiftapps.com
+            - name: LEGACY_HOST
+              value: layered-rhcos-layered-rhcos.apps.artc2023.pc3z.p1.openshiftapps.com
+            - name: PUBLIC_BUILD_DATA
+              value: "1"
+            - name: REDIS_SERVER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: layered-rhcos-redis
+                  key: password
+                  optional: true
+            - name: REGISTRY_CONFIG
+              value: /etc/quay/config.json
+            - name: TMPDIR
+              value: /tmp
+          command: ["gunicorn"]
+          args:
+            - --bind=0.0.0.0:8443
+            - --certfile=/etc/tls/tls.crt
+            - --keyfile=/etc/tls/tls.key
+            - --workers=1
+            - --threads=8
+            - app:app
+          ports:
+            - name: https
+              containerPort: 8443
+          readinessProbe: &appProbe
+            httpGet:
+              path: /healthz
+              port: https
+              scheme: HTTPS
+            timeoutSeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            <<: *appProbe
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+              ephemeral-storage: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+              ephemeral-storage: 5Gi
+          volumeMounts:
+            - name: evidence
+              mountPath: /etc/rhcos
+              readOnly: true
+            - name: temp
+              mountPath: /tmp
+            - name: registry
+              mountPath: /etc/quay
+              readOnly: true
+            - name: tls
+              mountPath: /etc/tls
+              readOnly: true
+      volumes:
+        - name: evidence
+          projected:
+            sources:
+              - configMap:
+                  name: layered-rhcos-brew-ca
+                  optional: true
+              - configMap:
+                  name: layered-rhcos-dtk
+                  optional: true
+        - name: temp
+          emptyDir:
+            sizeLimit: 4Gi
+        - name: registry
+          secret:
+            secretName: layered-rhcos-pull
+            optional: true
+            items:
+              - key: .dockerconfigjson
+                path: config.json
+        - name: tls
+          secret:
+            secretName: layered-rhcos-tls

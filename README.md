@@ -1,0 +1,276 @@
+# Layered RHCOS dashboard
+
+The [Layered RHCOS dashboard](https://layered-rhcos.apps.artc2023.pc3z.p1.openshiftapps.com/) discovers OpenShift streams from
+[ocp-build-data](https://github.com/openshift-eng/ocp-build-data). It shows
+the newest build for each configured RHEL version by default. **Load more** appends three at a time and
+keeps expanded rows open. Expand a build ID to see the observed tags and
+copy each architecture's immutable node and extensions pullspecs. The two
+images load independently and missing platforms are marked explicitly.
+
+Use **Search by build ID** from any page to open a build directly. Both
+the ART ID `4.22.9.8.202611200836-0` and the dashboard ID
+`4.22-9.8-202611200836` select the same build. The dashboard searches
+the selected stream's full discovery scan, opens the matching row and loads
+its node and extensions details. Share the resulting `?build=...` URL or
+select **View all builds** to return to the stream.
+
+**Refresh** rechecks the selected group's configuration and scans its registry
+tags in the background. A successful refresh shows the newest build for each configured RHEL version.
+If the scan fails, the current rows stay visible. Concurrent refreshes of the
+same group share one scan, with at least five seconds between starts.
+
+The **From ART** badge beside **Build history** shows the group's current
+`rhcos.from_art` flag, which may have changed since an older build.
+**Kernel** groups architectures with matching node kernel versions and
+labels them when versions differ. Expand a build to see the full list
+of kernel RPMs under each node and extensions pullspec.
+
+## Compare a build
+
+Open **Compare RPMs** in an expanded row or use the stable URL
+`/builds/4.22-9.8-202611200836`. Both **Node RPMs** and **Extensions RPMs**
+open the same comparison with the selected manifest highlighted. Links use
+the latest scan by default. **Pin this scan** adds an explicit observation
+time for debugging. A pin expires when the stream is refreshed or the pod
+restarts. It does not preserve a permanent registry snapshot.
+
+The page shows both timestamped manifests and a collapsible section per
+architecture. Each digest has an independent RPM request. Node packages come
+from `/usr/share/openshift/base/meta.json` and extensions from
+`/usr/share/rpm-ostree/extensions.json`. The search field filters both tables.
+An empty extensions manifest and an unavailable inventory are different results.
+**Show RPM changes** compares against the previous build of the same RHEL
+version by default when available. You can select any other build in that
+OpenShift stream. Differences include additions, removals and EVR changes,
+grouped by image, platform, package name and RPM architecture. Missing
+inventories are skipped and listed. **Stream timeline** lists the entire
+discovered history without triggering extractions for every row.
+
+### Interpreting the checks
+
+- The dashboard compares kernel, core and module EVRs across platforms,
+  compares base with 64k on aarch64 and RT with base, and checks shared
+  kernel RPMs between node and extensions. It flags different source commits,
+  inconsistent tag labels and image creation times at least 30 minutes apart.
+  A positive gap means extensions were built later.
+- The payload badge estimates kernel checks only. It distinguishes permittable
+  issues from a non-permittable RHCOS inherited kernel dependency conflict.
+  The latter requires explicit kernel dependencies and matching assembly pins
+  for both images on every configured architecture. The check does not resolve
+  all inherited assembly data, applied permits or automatic DTK replacements.
+  A 64k split alone is a warning.
+- Assembly matches use platform digests in the group's revision of
+  `releases.yml`. Nightly links use the latest 30 public x86_64 release-controller
+  tags at most. The roles shown match the digests in the nightly's
+  `release.txt`. **Basis** identifies the reference nightly named by an
+  assembly, including its phase when still listed. Older manifests and phases
+  can disappear. Nightly acceptance applies to that payload.
+- DTK checks follow the group's `rhcos.require_consistency` settings and compare
+  required development RPMs with a Konflux snapshot. A DTK can be pinned by
+  assembly NVR or identified from a matching nightly. With no pin, the latest
+  successful stream DTK completed by assembly basis time or RHCOS build time
+  is labeled a candidate. A candidate mismatch alone cannot predict rejection.
+  Konflux reports the build-wide RPM set. To use a snapshot locally, set
+  `DTK_SNAPSHOT` to a gzipped JSON export of [scripts/dtk.sql](scripts/dtk.sql).
+- Each kernel links to the exact RPM in Brew when available. **Not found**
+  requires an explicit negative response to the NVRA lookup. An outage is
+  **unknown**. A Brew record alone cannot verify repository publication.
+  Some linked systems require corporate access.
+
+## JSON API
+
+The dashboard and API are accessible over HTTPS without signing in. When
+discovery or inspection is pending, retry the same URL after the
+`Retry-After` interval on HTTP 202 or 429. A partial response lists unavailable
+checks separately. The following paths are relative to the dashboard root.
+
+| GET path | Result |
+| --- | --- |
+| `/api/streams` | Layered groups and configuration failures |
+| `/api/streams/4.22/builds` | Newest-first timeline and scan completeness |
+| `/api/builds/4.22.9.8.202611200836-0` | Both images, kernels, checks and release evidence |
+| `/api/builds/4.22-9.8-202611200836?view=images` | Image metadata without RPM extraction |
+| `/api/builds/4.22-9.8-202611200836?view=splits` | Local kernel checks without external evidence |
+| `/api/builds/4.22-9.8-202611200836?packages=1` | Report with full inventories |
+| `/api/builds/4.22-9.8-202611200836?compare=4.22-9.8-202611131014` | RPM changes from the comparison build |
+
+## Run locally
+
+Install uv, Make, the GitHub CLI (`gh`) with access to the repository, and
+`oc` for RPM extraction. The registry pull configuration defaults to
+`~/.docker/config.json`. Run from the project root.
+
+```sh
+make run
+```
+
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Press Ctrl+C to stop.
+For local Git access instead of GitHub, set `BUILD_DATA` to a checkout
+with `origin/openshift-*` remote-tracking refs. This mode requires Git
+and reads the checkout without fetching or switching branches.
+
+```sh
+make run PORT=8080 BUILD_DATA=/path/to/ocp-build-data REGISTRY_CONFIG=/path/to/config.json
+```
+
+The dashboard checks numeric `openshift-<major>.<minor>` branches in parallel
+and includes groups where `rhcos.layered_rhcos` is the YAML boolean `true`.
+It refreshes the branch list every 15 minutes on demand and caches parsed
+groups by commit. When a group uses another stream's floating tags, the page
+links to that stream and keeps the two build histories separate.
+
+Independent history scans run concurrently and are cached for five minutes.
+Each repository uses sequential registry cursors. Displayed rows request node
+kernel metadata for each architecture. Each visible build also checks
+for kernel splits if the final extensions layers total at most 16 MiB.
+Larger or unknown sizes wait until you expand the row. Two background workers
+extract RPMs, with a bounded queue and a cache of 128 successful
+inventories by immutable pullspec. A restart clears these process-local caches.
+
+### Shared build cache
+
+Set `REDIS_AUTH_TOKEN` or the ART helper's `REDIS_SERVER_PASSWORD` in the
+environment before `make run` to enable the shared cache. The server password
+takes precedence. The application uses the Redis host and port in
+`artcommonlib.constants` and the TLS URL helper from `artcommonlib.redis`.
+Leave both variables unset to work without Redis.
+
+Redis browsers group the keys under `appdata:layered-rhcos:`, following
+the same convention as `appdata:art-build-history:`. Each entry is an
+independently readable JSON object stored as a Redis string with a 30-day
+TTL (2,592,000 seconds) starting when it is written. Reads do not extend
+its lifetime. After expiry the next cache miss collects the data again.
+
+| Key suffix | Stored data |
+| --- | --- |
+| `v1:manifest:<repository>:<timestamped-tag>` | Manifest list, platform digests and image metadata |
+| `v1:inventory:<role>:<architecture>:<digest-pullspec>` | RPM rows with the original epoch and RPM architecture |
+| `v1:dtk:<digest-pullspec>` | Driver Toolkit NVR |
+
+The first successful lookup populates the corresponding key. New processes
+and users can reuse it without executing the matching `oc` command. An empty
+extensions inventory is a valid result. Failed extractions are never written.
+Corrupt entries are replaced after successful collection. If Redis becomes
+unavailable, the worker falls back to the existing collector and bypasses
+Redis for 30 seconds.
+
+**Refresh** still discovers new tags. Floating tags, new stream scans, release
+phases and the comparison verdict stay outside this shared cache. Published
+timestamped tags are assumed immutable. A registry retag would require
+invalidating the affected manifest key and refreshing the stream.
+
+`make venv` syncs the locked dependencies with Python 3.11 in `.venv-rhcos`
+so other branches can keep their own `.venv`. The run, test and lint rules
+do this automatically.
+
+```sh
+make test
+make lint
+```
+
+## Deploy to OpenShift
+
+The [deployment guide](DEPLOYMENT.md) covers registry access, the two
+binary builds, public HTTPS and DTK refresh. With `oc` pointed at
+the target cluster and the `layered-rhcos` project prepared, run `make deploy`.
+Use `make publish` for code-only changes.
+
+## Read-only probes
+
+Activate the environment with `source .venv-rhcos/bin/activate` for these
+examples. Image inspection also requires an `oc` client with `image info`
+and `image extract`.
+
+The loader reads `group.yml` at the exact commit of the requested branch.
+The CLI uses GitHub by default. Set `BUILD_DATA` or pass `--build-data PATH`
+before the subcommand to use a local checkout.
+
+```sh
+python -m rhcos_dashboard --stream 5.1 config
+python -m rhcos_dashboard --stream 5.0 inspect --rhel 9.8 \
+    --registry-config "$HOME/.docker/config.json" \
+    --publication 5.0-9.8-202612161011
+python -m rhcos_dashboard --stream 4.19 inspect --rhel 9.6 \
+    --arch aarch64 --registry-config "$HOME/.docker/config.json"
+```
+
+Inspection requires a readable registry pull configuration. Omitting
+`--publication` resolves the two floating tags independently. The JSON result
+contains platform labels, immutable references, per-image timings, selected
+architecture inventories and exact kernel NEVRAs. It reports source agreement
+independently from publication agreement and leaves integration evidence unknown.
+Partial and failed inspections exit nonzero. An empty extensions manifest yields
+zero packages. Missing or invalid metadata yields no count.
+
+## Discover historical publications
+
+Discovery uses the [Registry V2 tag API](https://github.com/opencontainers/distribution-spec/blob/main/spec.md#listing-tags)
+and defaults to `~/.docker/config.json`. Use `--registry-config PATH` to
+select a different pull secret. The collector reads Docker `auths` entries
+with an inline `auth` field. A configuration using only a credential helper
+requires an exported pull secret. The most specific matching repository,
+namespace or host entry supplies credentials for a pull-only Quay token.
+No Quay management API token is needed.
+
+```sh
+python -m rhcos_dashboard --stream 5.0 discover
+python -m rhcos_dashboard --stream 5.1 discover --registry-config "$HOME/.docker/config.json" --pages 2
+```
+
+Each scan starts at the stream prefix and requests up to 100 tags at a time.
+Quay can sort legacy tags such as `419.96...` between layered `4.19-9.6-...`
+tags. The collector ignores punctuation when checking the end of the stream
+range and uses the exact timestamped tag grammar to select publications.
+It keeps incomplete pairs and groups within a repository. Digest resolution
+happens during inspection.
+
+The per-repository limit is 100 pages or 240 seconds. When `next_cursor` is
+present, pass its value to `--after` for the same stream to continue.
+Only an uninterrupted scan through the full stream range is marked complete.
+Separate CLI runs do not merge results. A partner can appear in a later window.
+
+## Collection checks on 2026-12-23
+
+Live Registry V2 discovery succeeded with the same pull configuration used
+for image inspection. Both 5.0.7 publications were present. Pair counts
+describe tag presence alone.
+
+| Stream | Pages | Publications | Both tags present | Seconds |
+| --- | ---: | ---: | ---: | ---: |
+| 4.19 | 48 | 2,214 | 2,179 | 8.85 |
+| 5.0 | 12 | 545 | 545 | 2.59 |
+| 5.1 | 5 | 202 | 197 | 1.40 |
+
+The following x86_64 samples used the registry pull configuration. Values in
+each pair are node / extensions. Inspection time includes resolving the tag
+and verifying the selected platform against the list digest. Layer sizes
+come from the final layer descriptor. They do not measure network traffic.
+
+| Observed publication | Inspection seconds | Final layer bytes | Extraction seconds | RPMs |
+| --- | --- | --- | --- | --- |
+| 4.19-9.6-202612230154 | 9.75 / 8.81 | 6671 / 1829 | 2.18 / 2.01 | 563 / 163 |
+| 5.0-9.8-202612161011 | 9.23 / 8.27 | 6898 / 1704 | 1.41 / 1.47 | 591 / 148 |
+| 5.0-10.2-202612141623 | 8.64 / 9.48 | 5932 / 2469 | 1.44 / 1.99 | 517 / 209 |
+| 5.1-9.8-202612222223 | 9.97 / 8.98 | 9317 / 825812622 | 2.04 / 83.99 | 591 / 0 |
+
+The 5.1 ART-managed extensions image yielded a valid empty object even though
+its last layer was about 826 MB. Keep extraction off the HTTP request path.
+The 120-second extraction limit covered this sample with little margin for
+slower transfers. Measure more samples before changing it. Use a bounded
+`TMPDIR` for live probes. The collector removes each temporary directory and
+limits metadata reads to 16 MiB. It does not enforce a filesystem quota.
+
+The locked ART image-info wrapper makes up to three attempts with ten seconds
+between attempts. Each lookup gets a 60-second deadline including retries.
+The collector runs at most two simultaneous operations on a single flavor
+with a five-minute deadline. The offline tests use a sleeping substitute for
+`oc` to verify cancellation through both ART wrapper paths. The moving-tag
+test changes the command result within one Python process.
+
+[Group fixtures](tests/fixtures/groups.json) retain only the relevant
+configuration fields and source revisions. The [5.0.7 fixture](tests/fixtures/5.0.7.json)
+pairs the assembly pins with selected fields from live image info for both
+timestamped publications. All 16 platform digests matched. The x86_64 pins
+use `ocp-v5.0-art-dev` while the observed tags use `ocp-v4.0-art-dev`. Keep
+repository provenance when comparing digests. The #1049-style regression
+changes a commit in memory to simulate a mismatched pair.

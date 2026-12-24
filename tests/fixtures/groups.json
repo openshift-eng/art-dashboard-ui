@@ -1,0 +1,146 @@
+{
+  "4.19": {
+    "commit": "d55f96a36fbfb7acdb67c41615457c04606aca1b",
+    "group": {
+      "arches": [
+        "x86_64",
+        "ppc64le",
+        "s390x",
+        "aarch64"
+      ],
+      "vars": {
+        "MAJOR": 4,
+        "MINOR": 19,
+        "RHCOS_EL_MAJOR": 9,
+        "RHCOS_EL_MINOR": 6
+      },
+      "rhcos": {
+        "layered_rhcos": true,
+        "payload_tags": [
+          {
+            "name": "rhel-coreos",
+            "rhcos_index_tag": "quay.io/openshift-release-dev/ocp-v4.0-art-dev:{MAJOR}.{MINOR}-{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}-node-image",
+            "rhel_build_id_index": "quay.io/openshift-release-dev/ocp-v4.0-art-dev:{MAJOR}.{MINOR}-{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}-node-image",
+            "rhel_version": 9.6,
+            "meta_type": "commitmeta",
+            "primary": true
+          },
+          {
+            "name": "rhel-coreos-extensions",
+            "rhcos_index_tag": "quay.io/openshift-release-dev/ocp-v4.0-art-dev:{MAJOR}.{MINOR}-{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}-node-image-extensions",
+            "rhel_build_id_index": "quay.io/openshift-release-dev/ocp-v4.0-art-dev:{MAJOR}.{MINOR}-{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}-node-image",
+            "rhel_version": 9.6,
+            "meta_type": "meta"
+          }
+        ]
+      }
+    }
+  },
+  "5.0": {
+    "commit": "0c7bebe8ecba2af697a4e4713edcf994fc4f1eeb",
+    "group": {
+      "arches": [
+        "x86_64",
+        "ppc64le",
+        "s390x",
+        "aarch64"
+      ],
+      "vars": {
+        "MAJOR": 5,
+        "MINOR": 0,
+        "RHCOS_EL_MAJOR": 9,
+        "RHCOS_EL_MINOR": 8,
+        "RHCOS_10_EL_MAJOR": 10,
+        "RHCOS_10_EL_MINOR": 2
+      },
+      "rhcos": {
+        "layered_rhcos": true,
+        "payload_tags": [
+          {
+            "name": "rhel-coreos",
+            "rhcos_index_tag": "quay.io/openshift-release-dev/ocp-v4.0-art-dev:{MAJOR}.{MINOR}-{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}-node-image",
+            "rhel_build_id_index": "quay.io/openshift-release-dev/ocp-v4.0-art-dev:{MAJOR}.{MINOR}-{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}-node-image",
+            "rhel_version": "{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}",
+            "meta_type": "commitmeta",
+            "primary": true
+          },
+          {
+            "name": "rhel-coreos-extensions",
+            "rhcos_index_tag": "quay.io/openshift-release-dev/ocp-v4.0-art-dev:{MAJOR}.{MINOR}-{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}-node-image-extensions",
+            "rhel_build_id_index": "quay.io/openshift-release-dev/ocp-v4.0-art-dev:{MAJOR}.{MINOR}-{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}-node-image",
+            "rhel_version": "{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}",
+            "meta_type": "meta"
+          },
+          {
+            "name": "rhel-coreos-10",
+            "rhcos_index_tag": "quay.io/openshift-release-dev/ocp-v4.0-art-dev:{MAJOR}.{MINOR}-{RHCOS_10_EL_MAJOR}.{RHCOS_10_EL_MINOR}-node-image",
+            "rhel_build_id_index": "quay.io/openshift-release-dev/ocp-v4.0-art-dev:{MAJOR}.{MINOR}-{RHCOS_10_EL_MAJOR}.{RHCOS_10_EL_MINOR}-node-image",
+            "rhel_version": "{RHCOS_10_EL_MAJOR}.{RHCOS_10_EL_MINOR}",
+            "meta_type": "commitmeta"
+          },
+          {
+            "name": "rhel-coreos-10-extensions",
+            "rhcos_index_tag": "quay.io/openshift-release-dev/ocp-v4.0-art-dev:{MAJOR}.{MINOR}-{RHCOS_10_EL_MAJOR}.{RHCOS_10_EL_MINOR}-node-image-extensions",
+            "rhel_build_id_index": "quay.io/openshift-release-dev/ocp-v4.0-art-dev:{MAJOR}.{MINOR}-{RHCOS_10_EL_MAJOR}.{RHCOS_10_EL_MINOR}-node-image",
+            "rhel_version": "{RHCOS_10_EL_MAJOR}.{RHCOS_10_EL_MINOR}",
+            "meta_type": "meta"
+          }
+        ]
+      }
+    }
+  },
+  "5.1": {
+    "commit": "a9f3aaf70697d5e1937c0f47fef6ae37e1832534",
+    "group": {
+      "arches": [
+        "x86_64",
+        "ppc64le",
+        "s390x",
+        "aarch64"
+      ],
+      "vars": {
+        "MAJOR": 5,
+        "MINOR": 1,
+        "RHCOS_EL_MAJOR": 9,
+        "RHCOS_EL_MINOR": 8,
+        "RHCOS_10_EL_MAJOR": 10,
+        "RHCOS_10_EL_MINOR": 2
+      },
+      "rhcos": {
+        "layered_rhcos": true,
+        "from_art": true,
+        "payload_tags": [
+          {
+            "name": "rhel-coreos",
+            "rhcos_index_tag": "quay.io/redhat-user-workloads/ocp-art-tenant/art-images:{MAJOR}.{MINOR}-{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}-node-image",
+            "rhel_build_id_index": "quay.io/redhat-user-workloads/ocp-art-tenant/art-images:{MAJOR}.{MINOR}-{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}-node-image",
+            "rhel_version": "{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}",
+            "meta_type": "commitmeta",
+            "primary": true
+          },
+          {
+            "name": "rhel-coreos-extensions",
+            "rhcos_index_tag": "quay.io/redhat-user-workloads/ocp-art-tenant/art-images:{MAJOR}.{MINOR}-{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}-node-image-extensions",
+            "rhel_build_id_index": "quay.io/redhat-user-workloads/ocp-art-tenant/art-images:{MAJOR}.{MINOR}-{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}-node-image",
+            "rhel_version": "{RHCOS_EL_MAJOR}.{RHCOS_EL_MINOR}",
+            "meta_type": "meta"
+          },
+          {
+            "name": "rhel-coreos-10",
+            "rhcos_index_tag": "quay.io/redhat-user-workloads/ocp-art-tenant/art-images:{MAJOR}.{MINOR}-{RHCOS_10_EL_MAJOR}.{RHCOS_10_EL_MINOR}-node-image",
+            "rhel_build_id_index": "quay.io/redhat-user-workloads/ocp-art-tenant/art-images:{MAJOR}.{MINOR}-{RHCOS_10_EL_MAJOR}.{RHCOS_10_EL_MINOR}-node-image",
+            "rhel_version": "{RHCOS_10_EL_MAJOR}.{RHCOS_10_EL_MINOR}",
+            "meta_type": "commitmeta"
+          },
+          {
+            "name": "rhel-coreos-10-extensions",
+            "rhcos_index_tag": "quay.io/redhat-user-workloads/ocp-art-tenant/art-images:{MAJOR}.{MINOR}-{RHCOS_10_EL_MAJOR}.{RHCOS_10_EL_MINOR}-node-image-extensions",
+            "rhel_build_id_index": "quay.io/redhat-user-workloads/ocp-art-tenant/art-images:{MAJOR}.{MINOR}-{RHCOS_10_EL_MAJOR}.{RHCOS_10_EL_MINOR}-node-image",
+            "rhel_version": "{RHCOS_10_EL_MAJOR}.{RHCOS_10_EL_MINOR}",
+            "meta_type": "meta"
+          }
+        ]
+      }
+    }
+  }
+}

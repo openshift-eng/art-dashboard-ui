@@ -1,0 +1,249 @@
+:root {
+    color-scheme: dark;
+    /* Console-inspired neutrals, blue actions, and distinct status colors. */
+    --canvas: #151515;
+    --surface: #212427;
+    --surface-raised: #292e34;
+    --surface-hover: #343a40;
+    --surface-alternate: #252a30;
+    --border: #454b52;
+    --border-control: #6a7077;
+    --text: #f0f0f0;
+    --muted: #b8bbbe;
+    --brand: #ee0000;
+    --accent: #73bcf7;
+    --accent-strong: #bee1f4;
+    --accent-soft: #1a3047;
+    --action: #0066cc;
+    --action-hover: #004b95;
+    --on-action: #fff;
+    --success: #95d58e;
+    --success-soft: #203d25;
+    --danger: #ff9c94;
+    --danger-soft: #442825;
+    --warning: #f4c145;
+    --warning-soft: #3d301a;
+    --link: var(--accent);
+    --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    background: var(--canvas);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+}
+
+button,
+input,
+select {
+    font: inherit;
+}
+a {
+    color: var(--accent);
+    text-decoration: none;
+}
+a:hover {
+    color: var(--accent-strong);
+    text-decoration: underline;
+}
+button,
+a,
+input,
+select {
+    -webkit-tap-highlight-color: transparent;
+}
+:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+::selection {
+    background: var(--action);
+    color: #fff;
+}
+* {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-control) transparent;
+}
+
+.app-header {
+    height: 64px;
+    flex-shrink: 0;
+    padding: 0 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
+    border-bottom: 1px solid var(--border);
+    background: #030303;
+    border-top: 3px solid var(--brand);
+}
+
+.app-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--text);
+}
+.app-brand:hover {
+    color: var(--text);
+    text-decoration: none;
+}
+.brand-mark {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    color: var(--brand);
+    font-size: 26px;
+}
+.brand-name {
+    font-weight: 700;
+    font-size: 18px;
+    letter-spacing: 0;
+}
+.build-search {
+    display: flex;
+    gap: 8px;
+    width: min(100%, 410px);
+}
+.build-search input {
+    flex: 1;
+    min-width: 0;
+    padding: 7px 12px;
+    border: 1px solid var(--border-control);
+    border-radius: 3px;
+    background: var(--surface);
+    color: var(--text);
+}
+.build-search input::placeholder {
+    color: var(--muted);
+}
+.build-search button {
+    padding: 7px 16px;
+}
+.main-container {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    position: relative;
+}
+
+button {
+    padding: 9px 14px;
+    background: var(--action);
+    color: var(--on-action);
+    border: 1px solid transparent;
+    border-radius: 3px;
+    cursor: pointer;
+    font-weight: 600;
+    transition:
+        background-color 0.15s,
+        border-color 0.15s;
+}
+button:hover {
+    background: var(--action-hover);
+}
+button:disabled {
+    opacity: 0.5;
+    cursor: wait;
+}
+button i {
+    margin-right: 6px;
+}
+
+.results-container {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    position: relative;
+}
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+th,
+td {
+    padding: 12px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+}
+th {
+    background: var(--surface-raised);
+    color: var(--muted);
+    font-weight: 600;
+}
+td {
+    background: var(--surface);
+}
+
+@media (max-width: 740px) {
+    .app-header {
+        height: auto;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 8px 16px 12px;
+    }
+    .build-search {
+        width: 100%;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+.brand-name span {
+    font-weight: 400;
+}
+.brand-mark::before {
+    content: "";
+    width: 26px;
+    height: 26px;
+    background: currentColor;
+    mask: url("../images/redhat.svg") center / contain no-repeat;
+}
+
+/* Copy button */
+.copy-button {
+    padding: 4px 8px;
+    background: var(--surface-raised);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: all 0.2s ease;
+}
+
+.copy-button:hover {
+    background: var(--surface-hover);
+}
+
+.copy-button.copied {
+    background: var(--success-soft);
+    border-color: var(--success);
+    color: var(--success);
+}

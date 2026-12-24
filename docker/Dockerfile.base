@@ -1,0 +1,15 @@
+# OpenShift 4.22 CLI from the artc cluster's openshift/cli image.
+FROM quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:b31735da2b1e3b06734f3f504ac8ece7c71cfdd96ca74c5f750b600f3dc1a421 AS cli
+FROM registry.access.redhat.com/ubi9/python-311
+
+USER 0
+WORKDIR /app
+COPY --from=cli /usr/bin/oc /usr/local/bin/oc
+COPY pyproject.toml uv.lock ./
+RUN dnf install -y git-core && dnf clean all && \
+    python3.11 -m pip install --no-cache-dir --target=/opt/uv uv==0.13.14 && \
+    /opt/uv/bin/uv sync --locked --no-dev --no-install-project --no-cache --python python3.11 && \
+    oc version --client && .venv/bin/gunicorn --version
+
+ENV HOME=/tmp PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/app/.venv/bin:${PATH}"
+USER 1001

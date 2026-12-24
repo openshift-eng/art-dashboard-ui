@@ -1,0 +1,177 @@
+'use strict';
+
+const page = document.querySelector('.comparison');
+const input = document.querySelector('#filter');
+const compare = document.querySelector('#compare');
+const baseline = document.querySelector('#baseline');
+const changes = document.querySelector('#changes');
+const checks = document.querySelector('.checks');
+const report = new URL(page.dataset.report, location.href);
+const roles = {node: 'Node', extensions: 'Extensions'};
+const filters = [];
+
+function table(parent, headings) {
+    const grid = element('table');
+    const header = grid.createTHead().insertRow();
+    for (const label of headings) header.append(element('th', label));
+    parent.append(grid);
+    return grid.createTBody();
+}
+
+function renderMatrix(data) {
+    const matrix = document.querySelector('#matrix');
+    matrix.replaceChildren();
+    const body = table(matrix, ['Architecture', 'Node kernel', 'Extensions kernels', 'Build gap']);
+    for (const arch of data.arches) {
+        const row = body.insertRow();
+        row.insertCell().textContent = arch;
+        const base = data.images.node.platforms[arch]?.kernels?.find(rpm => rpm.name === 'kernel-core');
+        for (const image of Object.values(data.images)) {
+            const cell = row.insertCell();
+            const platform = image.platforms[arch];
+            if (!platform?.kernels?.length) cell.textContent = platform?.kernels ? 'No kernel RPMs' : 'Unavailable';
+            for (const rpm of platform?.kernels || []) {
+                const link = kernelLink(rpm);
+                if (base && rpm.evr !== base.evr && !rpm.evr.match(/\.rt[0-9]+\.[0-9]+\.el/)) link.className = 'warning';
+                cell.append(link);
+            }
+        }
+        const gap = data.gap_seconds[arch];
+        row.insertCell().textContent = gap === null ? 'Unknown' : (gap / 60).toFixed(1) + ' min';
+    }
+}
+
+function inventory(pair, arch, role, image, observed) {
+    const section = document.querySelector('#inventory').content.firstElementChild.cloneNode(true);
+    pair.append(section);
+    const label = roles[role] + ' · ' + arch;
+    section.querySelector('h3').textContent = roles[role];
+    const status = section.querySelector('[role=status]');
+    const ref = image.platforms[arch]?.pullspec;
+    if (!ref) {
+        section.dataset.count = 'unavailable';
+        status.textContent = image.error || 'Missing platform';
+        return;
+    }
+    const code = section.querySelector('code');
+    code.textContent = ref;
+    section.querySelector('h3').append(copyButton(code, 'Copy ' + label + ' pullspec'));
+    const url = new URL(page.dataset.packages, location.href);
+    for (const [key, value] of Object.entries({arch, role, observed, digest: ref.split('@')[1]})) {
+        url.searchParams.set(key, value);
+    }
+    const list = section.querySelector('.packages');
+    list.setAttribute('aria-label', label);
+    list.querySelector('table').setAttribute('aria-label', label);
+    loadMetadata(status, url, ({packages: rpms}) => {
+        function filter() {
+            const query = input.value.trim().toLowerCase();
+            const matches = query ? rpms.filter(rpm => rpm.nevra.toLowerCase().includes(query)) : rpms;
+            status.textContent = (query ? matches.length + ' of ' : '') + rpms.length + ' RPMs';
+            section.dataset.count = matches.length;
+            const counts = Array.from(pair.children, child => child.dataset.count ?? '…');
+            pair.previousElementSibling.lastChild.textContent = 'Node ' + counts[0] + ' · Extensions ' + counts[1];
+            if (!pair.parentElement.open || list.dataset.query === query) return;
+            list.dataset.query = query;
+            const rows = document.createDocumentFragment();
+            for (const rpm of matches) {
+                const row = element('tr');
+                row.title = rpm.nevra;
+                const evr = rpm.epoch + ':' + rpm.version + '-' + rpm.release;
+                for (const value of [rpm.name, rpm.epoch, rpm.version, rpm.release, evr]) row.insertCell().textContent = value;
+                rows.append(row);
+            }
+            list.querySelector('tbody').replaceChildren(rows);
+            const empty = list.querySelector('p');
+            empty.hidden = matches.length > 0;
+            if (!rpms.length && role === 'extensions') empty.textContent = 'Empty extensions manifest';
+            list.hidden = false;
+            list.scrollTop = 0;
+        }
+        filters.push(filter);
+        pair.parentElement.addEventListener('toggle', filter);
+        filter();
+    });
+}
+
+function renderImages(data) {
+    const observed = document.querySelector('#observation');
+    observed.textContent = 'Observed ' + data.observed.slice(0, 19).replace('T', ' ') + ' UTC · ';
+    const pin = element('a', 'Pin this scan');
+    pin.href = '?observed=' + encodeURIComponent(data.observed);
+    pin.title = 'Available while this scan remains cached';
+    observed.append(pin);
+    const containers = document.querySelector('#manifests');
+    for (const [role, image] of Object.entries(data.images)) {
+        const card = element('section');
+        card.id = role;
+        const heading = element('h3', roles[role] + ' · Multi-arch manifest');
+        const code = element('code', image.manifest || image.error);
+        if (image.manifest) heading.append(copyButton(code, 'Copy ' + roles[role] + ' manifest'));
+        card.append(heading, code);
+        containers.append(card);
+    }
+    const inventories = document.querySelector('#inventories');
+    for (const arch of data.arches) {
+        const section = element('details', '', 'platform');
+        const summary = element('summary');
+        summary.append(element('strong', arch), element('span', '', 'muted'));
+        const pair = element('div', '', 'pair');
+        section.open = !inventories.childElementCount;
+        section.append(summary, pair);
+        inventories.append(section);
+        for (const [role, image] of Object.entries(data.images)) inventory(pair, arch, role, image, data.observed);
+    }
+    report.searchParams.set('observed', data.observed);
+    if (location.hash === '#node' || location.hash === '#extensions') {
+        document.querySelector(location.hash).scrollIntoView({block: 'nearest'});
+    }
+    loadMetadata(checks, report, result => {
+        renderChecks(checks, result);
+        renderMatrix(result);
+    });
+}
+
+function renderChanges(result) {
+    const title = element('div', '', 'report-links');
+    const close = element('button', 'Close', 'copy-button');
+    close.onclick = () => changes.replaceChildren();
+    title.append(element('strong', result.changes.length + ' RPM changes since ' + result.compare), close);
+    changes.append(title);
+    if (result.unavailable.length) changes.append(element('p', 'Skipped · ' + result.unavailable.join(', '), 'warning'));
+    if (!result.changes.length) return;
+    const list = element('div', '', 'packages');
+    changes.append(list);
+    const body = table(list, ['Image', 'Architecture', 'Change', 'RPM', 'Before', 'After']);
+    for (const rpm of result.changes) {
+        const row = body.insertRow();
+        for (const value of [rpm.role, rpm.arch, rpm.change, rpm.name + '.' + rpm.rpm_arch,
+            rpm.before.join(', ') || '—', rpm.after.join(', ') || '—']) row.insertCell().textContent = value;
+    }
+}
+
+compare.addEventListener('submit', async event => {
+    event.preventDefault();
+    const url = new URL(report);
+    url.searchParams.set('compare', baseline.value);
+    compare.querySelector('button').disabled = true;
+    await loadMetadata(changes, url, renderChanges);
+    compare.querySelector('button').disabled = false;
+});
+
+input.addEventListener('input', () => filters.forEach(filter => filter()));
+const imagesURL = new URL(report);
+imagesURL.searchParams.set('view', 'images');
+loadMetadata(document.querySelector('#inventories'), imagesURL, renderImages);
+loadMetadata(baseline, page.dataset.timeline, ({builds}) => {
+    const current = builds.find(build => build.id === page.dataset.id);
+    if (!current) return;
+    const others = builds.filter(build => build.id !== current.id);
+    for (const build of others) baseline.add(new Option(build.id, build.id));
+    if (!others.length) {
+        baseline.add(new Option('No other builds'));
+        return;
+    }
+    baseline.value = (others.find(b => b.time < current.time && b.rhel === current.rhel) || others[0]).id;
+    baseline.disabled = compare.querySelector('button').disabled = false;
+});

@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+
+{% block head %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/comparison.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/index.css') }}">
+{% endblock %}
+
+{% block content %}
+    {% if streams %}
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-heading">
+            <h2 class="sidebar-title">OpenShift streams</h2>
+            <p>Select a stream to view its builds.</p>
+        </div>
+        <button id="toggleButton" class="toggle-btn" type="button" aria-label="Toggle OpenShift streams"
+                aria-expanded="true" aria-controls="streams">❮</button>
+        <nav id="streams" class="form-scroll-container" aria-label="OpenShift stream">
+            {% for version in streams %}
+            <a href="{{ url_for('index', stream=version) }}"{% if version == stream %} aria-current="page"{% endif %}>{{ version }}</a>
+            {% endfor %}
+        </nav>
+    </aside>
+    {% endif %}
+
+    <section class="results-container" aria-labelledby="history-title">
+        <div class="workspace-heading">
+            <h1 id="history-title" class="eyebrow">{{ 'Build search' if search_error else 'Build details' if query else 'Build history' }}</h1>
+            {% if streams and stream in streams %}
+            <span class="from-art{% if streams[stream].from_art %} enabled{% endif %}">From ART <strong>{{ 'Yes' if streams[stream].from_art else 'No' }}</strong></span>
+            <button id="refresh" type="button" data-url="{{ url_for('refresh', version=stream) }}"{% if loading %} disabled{% endif %}>Refresh</button>
+            {% endif %}
+        </div>
+        <p id="refresh-status" role="status" hidden></p>
+        {% if stream %}
+        <p class="group-summary">
+            OpenShift {{ stream }}
+            {% if query %} · <a href="{{ url_for('index', stream=stream) }}">View all builds</a>
+            {% elif total is defined %} · {{ total }} builds{% endif %}
+        </p>
+        {% endif %}
+        {% if failures %}
+        <p role="alert">Could not load group configuration for {{ failures|join(', ') }}.</p>
+        {% endif %}
+        {% for source in sources %}
+        <p>OpenShift {{ stream }} uses floating tags from
+            {% if source in streams %}<a href="{{ url_for('index', stream=source) }}">OpenShift {{ source }}</a>{% else %}OpenShift {{ source }}{% endif %}.
+            This history shows builds tagged for {{ stream }}.</p>
+        {% endfor %}
+        {% if search_error %}
+        <p role="alert">{{ search_error }}</p>
+        <a href="{{ url_for('index') }}">Back to build history</a>
+        {% elif loading %}
+        <div class="loading" role="status">
+            <span class="loading-spinner" aria-hidden="true"></span>
+            <p>{{ loading }}</p>
+        </div>
+        {% elif error %}
+        <p role="alert">{{ error }} Retry in 30 seconds.</p>
+        {% else %}
+        {% if not query %}
+        <details id="timeline" data-url="{{ url_for('timeline', version=stream) }}">
+            <summary>Stream timeline</summary>
+            <div></div>
+        </details>
+        {% endif %}
+        <div class="history" data-observed="{{ observed }}">
+            <table id="resultsTable">
+                <thead><tr><th>Build ID</th><th>Built (UTC)</th><th>RHEL</th><th>Kernel</th></tr></thead>
+                <tbody>
+                {% for build in builds %}
+                {% set panel = 'build-' ~ page ~ '-' ~ loop.index %}
+                {% set seen = observations[build.repository] %}
+                <tr class="build">
+                    <td>
+                        <button class="toggle" aria-controls="{{ panel }}" aria-expanded="{{ 'true' if query else 'false' }}"><code>{{ build.id }}</code></button>
+                        {% if 'extensions' not in build.tags %}<span>Missing extensions</span>
+                        {% elif 'node' in build.tags %}<div class="split-status" role="status" data-loading="Checking for kernel splits…">Expand for checks</div>{% endif %}
+                    </td>
+                    <td data-column="time" data-label="Built (UTC)">{{ build.publication_time[:16].replace('T', ' ') }}</td>
+                    <td data-label="RHEL">{{ build.rhel_version }}</td>
+                    {% if 'node' in build.tags %}
+                    <td class="kernel" data-label="Kernel" aria-live="polite">Loading kernel…</td>
+                    {% else %}
+                    <td data-label="Kernel">Missing node</td>
+                    {% endif %}
+                </tr>
+                <tr id="{{ panel }}"{% if not query %} hidden{% endif %}>
+                    <td colspan="4" class="images">
+                        {% set report = url_for('build_report', identity=build.id) %}
+                        <div class="report-links" data-report="{{ report }}">
+                            <a href="{{ url_for('comparison', identity=build.id) }}" target="_blank" rel="noopener">Compare RPMs ↗</a>
+                            <a href="{{ report }}">JSON</a>
+                        </div>
+                        <div class="pair">
+                        {% for role in ('node', 'extensions') %}
+                        <section>
+                            <header>
+                                <h3>{{ role|capitalize }}</h3>
+                                {% if role in build.tags %}
+                                {% set label = (role|capitalize) ~ ' RPMs' %}
+                                <a class="contents-link" target="_blank" rel="noopener"
+                                   href="{{ url_for('comparison', identity=build.id, _anchor=role) }}"
+                                   aria-label="{{ label }} for {{ build.id }} (opens in a new tab)">{{ label }} <span aria-hidden="true">↗</span></a>
+                                {% endif %}
+                            </header>
+                            {% if role in build.tags %}
+                            <code class="tag">{{ build.repository }}:{{ build.tags[role] }}</code>
+                            <div data-role="{{ role }}" data-loading="Loading pullspecs…"
+                                 data-kernel="{{ url_for('build_data', version=stream, publication=build.id, observed=seen, role=role) }}"
+                                 data-pullspecs="{{ url_for('build_data', version=stream, publication=build.id, image=role, observed=seen) }}">Loading pullspecs…</div>
+                            {% else %}
+                            <span>Missing {{ role }} tag</span>
+                            {% endif %}
+                        </section>
+                        {% endfor %}
+                        </div>
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td id="noResultsMessage" colspan="4">
+                    {% if query %}
+                    No match for <code>{{ query }}</code> in the {{ stream }} history.
+                    {% if not complete %}The registry scan was incomplete.{% endif %}
+                    {% else %}No timestamped builds found for {{ stream }}.{% endif %}
+                </td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <nav class="pagination" aria-label="History pages">
+            {% if page > 1 %}<a href="{{ url_for('index', stream=stream, page=page-1) }}">Previous</a>{% endif %}
+            {% if has_more %}<a id="load-more" href="{{ url_for('index', stream=stream, page=page+1) }}">Load more</a>{% endif %}
+        </nav>
+        {% endif %}
+    </section>
+
+    <footer class="status-bar">
+        <div id="statusText">
+            <span id="statusMessage">
+                {% if search_error %}Check the build ID
+                {% elif loading %}Loading builds…
+                {% elif error %}Build history unavailable
+                {% elif query %}{{ total }} matching build{{ '' if total == 1 else 's' }}
+                {% else %}<span id="progress" data-total="{{ total }}" role="status">{{ builds|length }} of {{ total }} shown</span>
+                {% endif %}
+            </span>
+        </div>
+        {% if observed %}<span>{{ 'Complete' if complete else 'Truncated' }} scan · {{ observed[:19].replace('T', ' ') }} UTC</span>{% endif %}
+    </footer>
+{% endblock %}
+
+{% block scripts %}
+    <script src="{{ url_for('static', filename='js/metadata.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/checks.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/index.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,391 @@
+{
+  "configuration_commit": "0c7bebe8ecba2af697a4e4713edcf994fc4f1eeb",
+  "pins": {
+    "rhel-coreos": {
+      "images": {
+        "x86_64": "quay.io/openshift-release-dev/ocp-v5.0-art-dev@sha256:8b0dd26beee7660b4051a16ddec1b5186e54cb12aecf0c037da7e698edb1ba54",
+        "aarch64": "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:3082ad98ec3a89729e32dad45f7f7e77994cced9b805c346dc324ea30bf84364",
+        "s390x": "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:505b91b3e006a36967cc8e1a2a5a4f0995812617ad6922ae55c52472f535efe7",
+        "ppc64le": "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:8813041596c640bfa03410ff3ad340ebfc71e6ac8ca746a37e55b74b568582ef"
+      }
+    },
+    "rhel-coreos-10": {
+      "images": {
+        "x86_64": "quay.io/openshift-release-dev/ocp-v5.0-art-dev@sha256:9f0dd5249fc4090d94e75aa524d8061fde04e82ce927b4f071591f521ca8a94a",
+        "aarch64": "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:492818d05ba8b16deec428ad7b544ca217a08d5c2bc6b0c29cc1e55dc3b707a7",
+        "s390x": "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:cbddc89891ebf486ed0af9bf576db0dd84bf20240d8f37b1a3a924de3e87e44e",
+        "ppc64le": "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:2411d6e569da317961dec84cde3df3c0e34ca42fa066674e7e19b3049c264983"
+      }
+    },
+    "rhel-coreos-10-extensions": {
+      "images": {
+        "x86_64": "quay.io/openshift-release-dev/ocp-v5.0-art-dev@sha256:d80c82b12e8b941864d3076467d66f905dee4f4ce75b1676dadd616cd2b38ebb",
+        "aarch64": "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:698426baad68d15ebe505b61b0a27af82095041916e2a8cb36a209c555d4fd99",
+        "s390x": "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:1da41dba64df3b4f75a1f1c287de8f3ec425d198fcdb99d7a8b053dde81edcb0",
+        "ppc64le": "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:64e766a57f15dd6bdef556f67f810f04ed1aa7e2dc7d3857a921ece7e7e01dc8"
+      }
+    },
+    "rhel-coreos-extensions": {
+      "images": {
+        "x86_64": "quay.io/openshift-release-dev/ocp-v5.0-art-dev@sha256:b30457566da3c66d74a1b481616909e67d4179e90d1b9e714e040f614253600d",
+        "aarch64": "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:011ea345964c441dc4045870e881beef7d2364fecc0c685e36421d3eb9c1727e",
+        "s390x": "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:e9c2208def1aea17a36294710c526e804c7ffc5d94e72b5a1584c53d58cab09b",
+        "ppc64le": "quay.io/openshift-release-dev/ocp-v4.0-art-dev@sha256:ead21a145c82d13d5b55e7aa514572ec0ee9932c406b4cab56f6abb036269732"
+      }
+    }
+  },
+  "image_info": {
+    "rhel-coreos-extensions": [
+      {
+        "digest": "sha256:011ea345964c441dc4045870e881beef7d2364fecc0c685e36421d3eb9c1727e",
+        "listDigest": "sha256:75b3d8b78f2da8935c698ee605564a7fb5d008c84b7f27c696beb909211bfc98",
+        "config": {
+          "architecture": "arm64",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-9.8-202612161011-node-image-extensions",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "ubi9-container",
+              "version": "9.9",
+              "release": "1797314815"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 1471
+          }
+        ]
+      },
+      {
+        "digest": "sha256:b30457566da3c66d74a1b481616909e67d4179e90d1b9e714e040f614253600d",
+        "listDigest": "sha256:75b3d8b78f2da8935c698ee605564a7fb5d008c84b7f27c696beb909211bfc98",
+        "config": {
+          "architecture": "amd64",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-9.8-202612161011-node-image-extensions",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "ubi9-container",
+              "version": "9.9",
+              "release": "1797314815"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 1704
+          }
+        ]
+      },
+      {
+        "digest": "sha256:e9c2208def1aea17a36294710c526e804c7ffc5d94e72b5a1584c53d58cab09b",
+        "listDigest": "sha256:75b3d8b78f2da8935c698ee605564a7fb5d008c84b7f27c696beb909211bfc98",
+        "config": {
+          "architecture": "s390x",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-9.8-202612161011-node-image-extensions",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "ubi9-container",
+              "version": "9.9",
+              "release": "1797314815"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 1598
+          }
+        ]
+      },
+      {
+        "digest": "sha256:ead21a145c82d13d5b55e7aa514572ec0ee9932c406b4cab56f6abb036269732",
+        "listDigest": "sha256:75b3d8b78f2da8935c698ee605564a7fb5d008c84b7f27c696beb909211bfc98",
+        "config": {
+          "architecture": "ppc64le",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-9.8-202612161011-node-image-extensions",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "ubi9-container",
+              "version": "9.9",
+              "release": "1797314815"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 1460
+          }
+        ]
+      }
+    ],
+    "rhel-coreos": [
+      {
+        "digest": "sha256:8813041596c640bfa03410ff3ad340ebfc71e6ac8ca746a37e55b74b568582ef",
+        "listDigest": "sha256:a88e4b15fcae2f0a411a9124662a641b85b443f8a3b4c8c8d106d10b22fd277b",
+        "config": {
+          "architecture": "ppc64le",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-9.8-202612161011-node-image",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "rhel-coreos-9-8",
+              "version": "9.8.20261216-1",
+              "release": "1797397666",
+              "org.opencontainers.image.version": "9.8.20261216-1"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 6751
+          }
+        ]
+      },
+      {
+        "digest": "sha256:3082ad98ec3a89729e32dad45f7f7e77994cced9b805c346dc324ea30bf84364",
+        "listDigest": "sha256:a88e4b15fcae2f0a411a9124662a641b85b443f8a3b4c8c8d106d10b22fd277b",
+        "config": {
+          "architecture": "arm64",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-9.8-202612161011-node-image",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "rhel-coreos-9-8",
+              "version": "9.8.20261216-1",
+              "release": "1797397666",
+              "org.opencontainers.image.version": "9.8.20261216-1"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 6776
+          }
+        ]
+      },
+      {
+        "digest": "sha256:8b0dd26beee7660b4051a16ddec1b5186e54cb12aecf0c037da7e698edb1ba54",
+        "listDigest": "sha256:a88e4b15fcae2f0a411a9124662a641b85b443f8a3b4c8c8d106d10b22fd277b",
+        "config": {
+          "architecture": "amd64",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-9.8-202612161011-node-image",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "rhel-coreos-9-8",
+              "version": "9.8.20261216-1",
+              "release": "1797397666",
+              "org.opencontainers.image.version": "9.8.20261216-1"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 6898
+          }
+        ]
+      },
+      {
+        "digest": "sha256:505b91b3e006a36967cc8e1a2a5a4f0995812617ad6922ae55c52472f535efe7",
+        "listDigest": "sha256:a88e4b15fcae2f0a411a9124662a641b85b443f8a3b4c8c8d106d10b22fd277b",
+        "config": {
+          "architecture": "s390x",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-9.8-202612161011-node-image",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "rhel-coreos-9-8",
+              "version": "9.8.20261216-1",
+              "release": "1797397666",
+              "org.opencontainers.image.version": "9.8.20261216-1"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 6551
+          }
+        ]
+      }
+    ],
+    "rhel-coreos-10": [
+      {
+        "digest": "sha256:cbddc89891ebf486ed0af9bf576db0dd84bf20240d8f37b1a3a924de3e87e44e",
+        "listDigest": "sha256:29534deefedbf27714931d40d2327e3475e5c36fb5a2d79c3ba3327bc64b6dc5",
+        "config": {
+          "architecture": "s390x",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-10.2-202612141623-node-image",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "rhel-coreos-10-2",
+              "version": "10.2.20261213-1",
+              "release": "1797138039",
+              "org.opencontainers.image.version": "10.2.20261213-1"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 6391
+          }
+        ]
+      },
+      {
+        "digest": "sha256:2411d6e569da317961dec84cde3df3c0e34ca42fa066674e7e19b3049c264983",
+        "listDigest": "sha256:29534deefedbf27714931d40d2327e3475e5c36fb5a2d79c3ba3327bc64b6dc5",
+        "config": {
+          "architecture": "ppc64le",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-10.2-202612141623-node-image",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "rhel-coreos-10-2",
+              "version": "10.2.20261213-1",
+              "release": "1797138039",
+              "org.opencontainers.image.version": "10.2.20261213-1"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 5758
+          }
+        ]
+      },
+      {
+        "digest": "sha256:492818d05ba8b16deec428ad7b544ca217a08d5c2bc6b0c29cc1e55dc3b707a7",
+        "listDigest": "sha256:29534deefedbf27714931d40d2327e3475e5c36fb5a2d79c3ba3327bc64b6dc5",
+        "config": {
+          "architecture": "arm64",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-10.2-202612141623-node-image",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "rhel-coreos-10-2",
+              "version": "10.2.20261213-1",
+              "release": "1797138039",
+              "org.opencontainers.image.version": "10.2.20261213-1"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 5806
+          }
+        ]
+      },
+      {
+        "digest": "sha256:9f0dd5249fc4090d94e75aa524d8061fde04e82ce927b4f071591f521ca8a94a",
+        "listDigest": "sha256:29534deefedbf27714931d40d2327e3475e5c36fb5a2d79c3ba3327bc64b6dc5",
+        "config": {
+          "architecture": "amd64",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-10.2-202612141623-node-image",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "rhel-coreos-10-2",
+              "version": "10.2.20261213-1",
+              "release": "1797138039",
+              "org.opencontainers.image.version": "10.2.20261213-1"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 5932
+          }
+        ]
+      }
+    ],
+    "rhel-coreos-10-extensions": [
+      {
+        "digest": "sha256:64e766a57f15dd6bdef556f67f810f04ed1aa7e2dc7d3857a921ece7e7e01dc8",
+        "listDigest": "sha256:60dfff375902540eebea6b7b28f3798bdb7e247c8df0e496e35596a829e5990d",
+        "config": {
+          "architecture": "ppc64le",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-10.2-202612141623-node-image-extensions",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "ubi9-container",
+              "version": "9.9",
+              "release": "1797238858"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 2265
+          }
+        ]
+      },
+      {
+        "digest": "sha256:698426baad68d15ebe505b61b0a27af82095041916e2a8cb36a209c555d4fd99",
+        "listDigest": "sha256:60dfff375902540eebea6b7b28f3798bdb7e247c8df0e496e35596a829e5990d",
+        "config": {
+          "architecture": "arm64",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-10.2-202612141623-node-image-extensions",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "ubi9-container",
+              "version": "9.9",
+              "release": "1797238858"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 2289
+          }
+        ]
+      },
+      {
+        "digest": "sha256:d80c82b12e8b941864d3076467d66f905dee4f4ce75b1676dadd616cd2b38ebb",
+        "listDigest": "sha256:60dfff375902540eebea6b7b28f3798bdb7e247c8df0e496e35596a829e5990d",
+        "config": {
+          "architecture": "amd64",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-10.2-202612141623-node-image-extensions",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "ubi9-container",
+              "version": "9.9",
+              "release": "1797238858"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 2469
+          }
+        ]
+      },
+      {
+        "digest": "sha256:1da41dba64df3b4f75a1f1c287de8f3ec425d198fcdb99d7a8b053dde81edcb0",
+        "listDigest": "sha256:60dfff375902540eebea6b7b28f3798bdb7e247c8df0e496e35596a829e5990d",
+        "config": {
+          "architecture": "s390x",
+          "config": {
+            "Labels": {
+              "coreos.build.manifest-list-tag": "5.0-10.2-202612141623-node-image-extensions",
+              "io.openshift.build.commit.id": "af327a9f3e72622db82543d9c210946a9453958f",
+              "com.redhat.component": "ubi9-container",
+              "version": "9.9",
+              "release": "1797238858"
+            }
+          }
+        },
+        "layers": [
+          {
+            "size": 1640
+          }
+        ]
+      }
+    ]
+  }
+}
